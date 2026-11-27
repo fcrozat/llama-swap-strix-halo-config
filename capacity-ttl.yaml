@@ -754,6 +754,78 @@ models:
     evict_cost: 5
     concurrencyLimit: 2
 
+  # Qwen3 family, from the gufo image's built-in qwen3_asr and qwen3_tts
+  # extensions (0.1.0, extension API 0.3.47 against the image this set runs).
+  # No module to install and no extension to build: the providers are built
+  # in, so `gufo model install` fetched only the weights, under
+  # /var/lib/models/llama/{qwen3-asr,qwen3-tts}/ - safetensors directories,
+  # verified by `gufo model verify` (4.7 GB and 4.5 GB). No flags beyond the
+  # model path: the engines serve audio at their documented defaults (context
+  # 1024 per chunk for asr, 4096 for tts), and the audio shapes take no
+  # sessions/max-pending/cache at all.
+
+  qwen3-asr:
+    name: Qwen3-ASR 1.7B BF16 safetensors (gufo, ASR)
+    # The built-in ASR names are qwen3-asr and qwen3-asr-1.7b; pinning the
+    # install id keeps the public name identical to the swap's model id and
+    # to what the swap forwards upstream, and is what the request model field
+    # carries.
+    useModelName: qwen3-asr
+    cmd: |
+      ${gufo_asr_run}
+      --model /models/qwen3-asr
+      --served-model-name qwen3-asr
+    cmdStop: podman stop ls-qwen3-asr
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # 4.7 GB of BF16 safetensors (two shards plus the tokenizer). The load
+    # measured alone inside the window read host_available_mib 115278 ->
+    # 109894 (delta 5384 MiB) with gpu_device_used_mib 5172 at load_completed.
+    # The larger figure is what the claim rests on, rounded up: 5500. The
+    # sweep's meminfo-based trough was not trustworthy in that window - the
+    # baseline sat mid-drain of the flash-next unload and never moved - so
+    # the claim rests on the engine's own delta, the repo's preferred method.
+    capabilities:
+      in: [audio]
+      out: [text]
+    capacities: {mem: 5500}
+    evict_cost: 5
+    concurrencyLimit: 2
+
+  qwen3-tts:
+    name: Qwen3-TTS 12Hz 1.7B Base BF16 safetensors (gufo, TTS)
+    # The built-in TTS name is qwen3-tts; pin it as the install id, same
+    # reasoning as qwen3-asr. This is the Base variant: a request carries
+    # reference_audio (and reference_text, or voice_clone_mode=
+    # speaker_embedding_only to drop the transcript), no named --voice is
+    # registered - there is no licensed reference recording on this box to
+    # register, and the test fixture is authorized for tests, not as a
+    # service voice. A named voice can be added later with --voice
+    # NAME=WAV --voice-text NAME=TEXT when there is a recording to register.
+    # The request's `language` field takes the full name (`english`), not a
+    # two-letter code - `en` answers 500 with "unsupported Qwen3-TTS
+    # language".
+    useModelName: qwen3-tts
+    cmd: |
+      ${gufo_tts_run}
+      --model /models/qwen3-tts
+      --served-model-name qwen3-tts
+    cmdStop: podman stop ls-qwen3-tts
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # 4.5 GB of BF16 safetensors (one shard plus the speech tokenizer). The
+    # load measured alone inside the window read host_available_mib 115286 ->
+    # 109015 (delta 6271 MiB) with gpu_device_used_mib 6124 at load_completed.
+    # The larger figure is what the claim rests on, rounded up: 6500. Same
+    # method and same caveat as the asr entry: the engine's own delta, not
+    # the sweep's meminfo row.
+    capabilities:
+      in: [text]
+      out: [audio]
+    capacities: {mem: 6500}
+    evict_cost: 5
+    concurrencyLimit: 2
+
   # The four hipfire claims are full-context worst cases composed from the
   # engine's own load lines (podman logs ls-<id>): planning weights +
   # kv_bytes_per_token x max_seq + prefill scratch + draft/vision reserve.
