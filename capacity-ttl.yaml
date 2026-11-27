@@ -840,7 +840,7 @@ models:
   # extension offers a model Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice; see gufo
   # model list" - installing by repository is loom's path, not a way to name any
   # HuggingFace model. So these two directories arrived by direct download of
-  # the same 11 files Base carries, pinned to a revision:
+  # the 11 files each repository publishes, pinned to a revision:
   #
   #   base=https://huggingface.co/Qwen
   #   for f in <the 11 files>; do curl -sSL --fail \
@@ -856,7 +856,11 @@ models:
   # byte-identical across all three at 682293092, sha256
   # tokenizer   836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258
   # which is 1.4 GB of hardlink this store is not taking - gufo dedups its own
-  # installs that way and these two did not come through gufo.
+  # installs that way and these two did not come through gufo - whose own Base
+  # install holds 7 files, not 11: it drops generation_config.json,
+  # configuration.json and both preprocessor_config.json, 482 bytes between
+  # them. Left in here; a superset costs nothing and curating it would be a
+  # guess about what the loader reads.
   #
   # What is NOT settled for either entry, and what TODO.md §10 carries: no load
   # of either checkpoint has been taken on this box, so neither the serving nor
