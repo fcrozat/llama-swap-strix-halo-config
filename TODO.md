@@ -1244,3 +1244,88 @@ Still open:
   the voice. A CustomVoice-style entry would need a different checkpoint,
   which the registry does not offer for `qwen3-tts` (it offers the Base
   variant only).
+
+## 11. The other two TTS variants: on the box, never loaded
+
+Committed 2026-11-27 as 31b0d3a, the same evening as §10. `qwen3-tts`
+CustomVoice and VoiceDesign are two entries with the Base entry's shape and
+Base's claim. `-validate` reads 25 models where it read 23. They are **not
+applied** - no restart was taken, so nothing on the running box knows these
+ids exist - and neither checkpoint has been loaded here, so this section is
+the only place the two are described honestly: what was read off the engine
+and the repository, against what has been observed.
+
+| entry | the voice comes from | claim | claim's source |
+|---|---|---|---|
+| `qwen3-tts-customvoice` | `voice`, one of nine | 6500 | inherited |
+| `qwen3-tts-voicedesign` | a non-empty `instructions` | 6500 | inherited |
+
+**The variants are a config value, not a build.** The loader takes exactly
+three shapes - "qwen3_tts: expected a supported 12Hz 1.7B CustomVoice,
+VoiceDesign, or Base model configuration" - and reads which one it has from
+`config.json`'s `tts_model_type` (`base`, `custom_voice`, `voice_design`; read
+out of the three directories here: `base`, `custom_voice` with a nine-name
+`talker_config.spk_id`, `voice_design` with an empty one). No flag selects a
+variant, which is why `gufo serve tts --help` is the same text for all three
+and why the entries differ only in `--model`.
+
+**The registry does not sell them, and `model install` will not fetch them.**
+`gufo model list --registry` offers the one `qwen3-tts`; `gufo model install
+Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice` answers "no extension offers a model
+Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice; see gufo model list" - installing by
+repository is loom's path, not a way to name any HuggingFace model. So the
+11 files each variant carries were pulled straight from HuggingFace at each
+repo's main tip (CustomVoice `0c0e3051f131929182e2c023b9537f8b1c68adfe`,
+VoiceDesign `5ecdb67327fd37bb2e042aab12ff7391903235d3`) into
+`/var/lib/models/llama/qwen3-tts-{customvoice,voicedesign}/`, and each shard
+matches the LFS sha256 the tree API reports for that revision (Base's
+gufo-installed directory holds 7 files where these hold 11: it drops
+`generation_config.json`, `configuration.json` and the two
+`preprocessor_config.json`, 482 bytes between them) -
+`38b1d597…f5137` and `391e8db2…0522`, both 3833402552 bytes where Base is
+3857413744. `gufo model verify` has nothing to say about them: they are not in
+its store index, which is also why they are not deduped - the
+682293092-byte speech tokenizer is byte-identical (`836b7b35…1258`) across all
+three checkpoints, so 1.4 GB of the 9 GB added here is a hardlink waiting to
+be taken.
+
+**Why 6500 could be inherited rather than left blank.** Same engine, same
+28-layer talker and 5-layer code predictor, same 4096 default context, same
+speech tokenizer, and a shard 24002192 bytes *smaller* than Base's. And the
+one place a variant could plausibly spend more is closed: the speaker encoder
+is Base-only ("Qwen3-TTS speaker encoding requires a Base model"), so a
+CustomVoice voice is a lookup in a table where Base's voice costs an encoder
+pass over reference audio. Base's measured 6271 MiB delta is therefore an upper
+bound on both shapes and 6500 is that bound rounded up. The falsification is
+cheap to catch: one load each, and `host_available_mib` either agrees or the
+row gets corrected the way every other row here has been.
+
+**What the pool notices.** 112000 (`gufo-flash-next`) + 6500 is 118500, so
+either variant can sit beside the model this box answers from; Base *and* a
+variant beside flash-next is 125000 against a 124000 ceiling, so the third one
+asked for evicts somebody. Three 6500-class audio rows now carry a
+second-hand pair among them.
+
+Still open, in the order that costs least first:
+
+- **Load each once and read its own delta.** The claims are inherited. Half a
+  window each, `podman logs ls-<id>` for the `load_started` -> `load_completed`
+  `host_available_mib` pair, no meminfo row needed.
+- **Prove one request each through the swap**, the way §10 proved Base.
+  CustomVoice: `voice: "serena"`. VoiceDesign: `instructions: "…"` - and note
+  the field is `instructions`, OpenAI's own name for it, not `instruct`.
+  Everything cited above about request fields comes from the binary's error
+  strings ("this TTS model requires a 'voice' speaker", "unsupported
+  Qwen3-TTS speaker: ", "VoiceDesign requests require non-empty
+  'instructions'", "instructions are not supported by this TTS model", "voice
+  presets are not supported by this TTS model") plus the `model`/`input`/
+  `voice` typing line. That is the same class of evidence as the inkling2
+  `input_modalities` claim AGENTS warns about, and gets the same treatment:
+  ask the engine, do not quote the field.
+- Whether `GET /v1/audio/voices` reports the nine CustomVoice names, the
+  registered Base presets, or nothing. The route is in the binary; its content
+  is not known here.
+- No concurrency test, same caveat as §10: `concurrencyLimit: 2` is a floor,
+  not a measured limit.
+- Whether the two variants keep Base's `language` trap (full name, `en`
+  answers 500). Same engine, so assumed until asked.
