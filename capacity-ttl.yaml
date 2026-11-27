@@ -826,6 +826,116 @@ models:
     evict_cost: 5
     concurrencyLimit: 2
 
+  # The other two variants of this engine. The loader admits exactly three
+  # configurations - "qwen3_tts: expected a supported 12Hz 1.7B CustomVoice,
+  # VoiceDesign, or Base model configuration" - and picks which one it has from
+  # the checkpoint's own config.json (`tts_model_type`: base, custom_voice or
+  # voice_design). Nothing on the command line selects a variant, so the two
+  # entries below differ from qwen3-tts only in --model and in the names, and
+  # what differs is the request.
+  #
+  # Neither variant is in the registry (`gufo model list --registry` offers the
+  # one `qwen3-tts`), and `gufo model install` will not fetch one by HuggingFace
+  # id: `gufo model install Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice` answers "no
+  # extension offers a model Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice; see gufo
+  # model list" - installing by repository is loom's path, not a way to name any
+  # HuggingFace model. So these two directories arrived by direct download of
+  # the same 11 files Base carries, pinned to a revision:
+  #
+  #   base=https://huggingface.co/Qwen
+  #   for f in <the 11 files>; do curl -sSL --fail \
+  #     -o <dir>/$f $base/Qwen3-TTS-12Hz-1.7B-<Variant>/resolve/<rev>/$f; done
+  #
+  # CustomVoice at 0c0e3051f131929182e2c023b9537f8b1c68adfe, VoiceDesign at
+  # 5ecdb67327fd37bb2e042aab12ff7391903235d3 - each the current main tip on
+  # 2026-11-27. Both shards are the LFS object the tree API reports for that
+  # revision, by sha256:
+  # customvoice 38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137
+  # voicedesign 391e8db219f292c515297cdceeb43e4eae67cdde35fa57e79a6a8a532fca0522
+  # each 3833402552 bytes (Base is 3857413744). The speech tokenizer is
+  # byte-identical across all three at 682293092, sha256
+  # tokenizer   836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258
+  # which is 1.4 GB of hardlink this store is not taking - gufo dedups its own
+  # installs that way and these two did not come through gufo.
+  #
+  # What is NOT settled for either entry, and what TODO.md §10 carries: no load
+  # of either checkpoint has been taken on this box, so neither the serving nor
+  # the numbers below are observations. The request shapes are read off the
+  # engine's own error strings, quoted where they are cited, which is the same
+  # kind of evidence the inkling2 `input_modalities` claim was - suggestive, not
+  # a proven contract. One /v1/audio/speech request each and one window are owed
+  # before these claims are quoted anywhere.
+
+  qwen3-tts-customvoice:
+    name: Qwen3-TTS 12Hz 1.7B CustomVoice BF16 safetensors (gufo, TTS)
+    # A fixed roster, described by an id rather than a recording. The client
+    # picks with `voice` (a string beside `model` and `input` in the body) from
+    # the nine names the checkpoint's talker_config.spk_id carries: vivian 3065,
+    # serena 3066, uncle_fu 3010, ryan 3061, aiden 2861, ono_anna 2873,
+    # sohee 2864, eric 2875, dylan 2878. The engine's edges are its own
+    # messages: "this TTS model requires a 'voice' speaker" when the field is
+    # absent, "unsupported Qwen3-TTS speaker: <name>" when it is not one of
+    # them. No --voice flag here, either: that registers a Base voice from a
+    # reference WAV, and a preset against a variant answers "voice presets are
+    # not supported by this TTS model".
+    useModelName: qwen3-tts-customvoice
+    aliases:
+      - customvoice
+    cmd: |
+      ${gufo_tts_run}
+      --model /models/qwen3-tts-customvoice
+      --served-model-name qwen3-tts-customvoice
+    cmdStop: podman stop ls-qwen3-tts-customvoice
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # 6500 is Base's measured figure, inherited, not a measurement of this
+    # checkpoint. The reasoning for inheriting it: same engine, same arch
+    # (28-layer talker, 5-layer code predictor, the same 682293092-byte speech
+    # tokenizer), the same 4096 default context, and a shard 24002192 bytes
+    # SMALLER than Base's. What this variant cannot spend is more than Base
+    # spends: reference-audio cloning runs the speaker encoder, and the encoder
+    # is Base-only ("Qwen3-TTS speaker encoding requires a Base model"), so the
+    # voice path here is a table lookup where Base's is an encoder pass.
+    # Base's 6271 MiB delta is therefore an upper bound on this shape, and 6500
+    # is that bound rounded up. Second-hand either way - the block above and
+    # TODO.md §10.
+    capabilities:
+      in: [text]
+      out: [audio]
+    capacities: {mem: 6500}
+    evict_cost: 5
+    concurrencyLimit: 2
+
+  qwen3-tts-voicedesign:
+    name: Qwen3-TTS 12Hz 1.7B VoiceDesign BF16 safetensors (gufo, TTS)
+    # The voice is described, not chosen. `instructions` has to be non-empty -
+    # "VoiceDesign requests require non-empty 'instructions'", and the model
+    # side repeats it as "Qwen3-TTS VoiceDesign requires a non-empty
+    # instruction" - and this checkpoint's talker_config.spk_id is empty, so
+    # there is no `voice` name to send instead. The field is variant-gated the
+    # other way too: instructions to a model that is not VoiceDesign answer
+    # "instructions are not supported by this TTS model".
+    useModelName: qwen3-tts-voicedesign
+    aliases:
+      - voicedesign
+    cmd: |
+      ${gufo_tts_run}
+      --model /models/qwen3-tts-voicedesign
+      --served-model-name qwen3-tts-voicedesign
+    cmdStop: podman stop ls-qwen3-tts-voicedesign
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # Same inheritance as qwen3-tts-customvoice and the same reasons: identical
+    # shard size, identical speech tokenizer and arch, no speaker encoder (Base
+    # only), so Base's 6271 MiB measured delta bounds this shape and 6500 is
+    # that bound rounded up. Not measured here; TODO.md §10.
+    capabilities:
+      in: [text]
+      out: [audio]
+    capacities: {mem: 6500}
+    evict_cost: 5
+    concurrencyLimit: 2
+
   # The four hipfire claims are full-context worst cases composed from the
   # engine's own load lines (podman logs ls-<id>): planning weights +
   # kv_bytes_per_token x max_seq + prefill scratch + draft/vision reserve.
