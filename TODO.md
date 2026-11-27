@@ -1186,3 +1186,61 @@ Nothing else is blocked by this family: the two text entries claim [text]/[text]
 the audio entries claim transcription in/text out and text in/speech out, and
 d1 carries no capabilities block - it is structured decisions through
 `/v1/systemone`, the chat route answers 404 by design.
+
+## 10. The qwen3 entries: built-in ASR and TTS, two audio services
+
+Committed 2026-11-27 as 0d693c6. The gufo image's built-in `qwen3_asr` and
+`qwen3_tts` extensions (0.1.0, extension API 0.3.47, against the 0.3.47
+binary the image carries) serve two entries - no module to install and no
+extension to build: the providers are built in, so `gufo model install
+qwen3-asr` / `qwen3-tts` fetched only the weights (4.7 GB and 4.5 GB of BF16
+safetensors under `/var/lib/models/llama/{qwen3-asr,qwen3-tts}/`, verified by
+`gufo model verify`). No flags beyond the model path: the engines serve audio
+at their documented defaults - context 1024 per chunk for asr, 4096 for tts -
+and the audio shapes take no sessions/max-pending/cache at all.
+
+| entry | serves | claim (measured) |
+|---|---|---|
+| `qwen3-asr` | `/v1/audio/transcriptions` | 5500 (5384) |
+| `qwen3-tts` | `/v1/audio/speech` | 6500 (6271) |
+
+The numbers are the engine's own load_started -> load_completed
+`host_available_mib` delta, taken from alone loads inside the window (flash-next
+unloaded, pool verified empty, no capacity line inside either measurement).
+The sweep's meminfo-based trough was not trustworthy in that window - the
+baseline sat mid-drain of the flash-next unload and never moved - so the
+claim rests on the engine's delta, the method this repo prefers, not the
+sweep's row. `gpu_device_used_mib` at load_completed was 5172 and 6124; the
+larger figure is what the claim rests on, and both claims round the measured
+figure up.
+
+Both entries pin their install id with `--served-model-name` and forward the
+same as `useModelName`, the same reasoning as the LFM3 audio pair. The two
+services report nothing to llama-swap for discovery to read, so the
+capability blocks (in/out) are the only source of their badges.
+
+What was proven, through the swap, after the window closed:
+
+- `qwen3-asr`: a real POST `/v1/audio/transcriptions` (the gufo fixture WAV)
+  answered 200 in 3.9 s with the fixture's transcript, word for word.
+- `qwen3-tts`: a real POST `/v1/audio/speech` carrying `reference_audio` plus
+  `reference_text` (a base64 WAV and its transcript, the fixture's own)
+  answered 200 with a valid RIFF/WAVE - mono 16-bit PCM at 24 kHz, ~3.3 s of
+  audio. The Base variant's voice comes from the reference, so no `--voice`
+  is registered; a named preset (`--voice narrator=WAV --voice-text
+  narrator=TEXT`) is the operator's call and is documented in the entry
+  comment. The `language` field takes the full name, not a two-letter code -
+  `en` answers 500 with "unsupported Qwen3-TTS language".
+
+Still open:
+
+- No concurrency test: the claims are single-session alone loads;
+  concurrencyLimit 2 is the same conservative floor the LFM3 audio rows carry,
+  not a measured limit.
+- `qwen3-tts` is unproven at any length or phrasing beyond the one
+  synthesized sentence; per the docs, a transcript that does not match its
+  reference audio makes the synthesis run to the `max_new_tokens` cap.
+- `qwen3-tts` is not a fixed-speaker drop-in: the client's reference picks
+  the voice. A CustomVoice-style entry would need a different checkpoint,
+  which the registry does not offer for `qwen3-tts` (it offers the Base
+  variant only).
