@@ -142,8 +142,17 @@ macros:
   # were measured with, not what a 2B-class entry should carry. The extension's
   # own serve example is sessions 2, a small documented context, speculative
   # off (unsupported) and the id pinned as the public name.
+  #
+  # --think off is the reasoning default this shape needs: on the 0.7.0 module
+  # the text entries think by default and the span swallows max_tokens, and the
+  # effort levels of that same Reasoning Defaults block are intensity rather
+  # than a budget, so --think is the one flag there that answers. Set on the
+  # macro so the default is the engine's, not a thing every caller has to know
+  # to send. The audio and decision shapes take neither --sessions nor this
+  # block, so they are untouched.
   gufo_lfm3_run: >-
-    ${gufo_pod} ${gufo_image} gufo serve --host 0.0.0.0 --port 8080 llm
+    ${gufo_pod} ${gufo_image} gufo serve --host 0.0.0.0 --port 8080 llm --think
+    off
   # No loom macro: there is no loom entry, and since 0.37.0 no loom package id
   # to point one at either - `gufo model list` calls inkling-2-mini-loom
   # "installed, no loaded extension offers it" there. The Nix-built gufo this
@@ -637,10 +646,16 @@ models:
   # still ran out the budget - and gufo refuses "thinking": {"enabled": false}
   # with "'thinking.type' must be enabled or disabled". Server side the lever
   # is the Reasoning Defaults block of `serve llm` (--think, --reasoning-budget
-  # N is how many reasoning tokens are allowed before the engine forces the
-  # think span closed) and, per entry, --reasoning-effort. Neither is measured
-  # here: a serve flag is an edit plus a restart of the swap, so the fix stays
-  # client-side until someone takes that window.
+  # N caps the reasoning tokens before the engine closes the span, and
+  # --reasoning-effort). `--think off` is set on gufo_lfm3_run since the restart
+  # of 2026-12-01 13:47: a bare request, no reasoning field at all, answers
+  # "module ok" in 2 tokens with finish stop and reasoning_content empty, on
+  # both text entries. It stayed a default rather than becoming a lock -
+  # "thinking": {"type": "enabled"} and "reasoning_effort": "high" each reason
+  # again, 213 and 237 characters - so a client that wants the span can still
+  # take one and is then back under the same max_tokens trap. asr, tts and
+  # decision have no Reasoning Defaults block (--think is absent from their
+  # help), so the audio and omni entries were left as they were.
 
   lfm3-1.7b:
     name: LFM3 1.7B Q8_0 (gufo)

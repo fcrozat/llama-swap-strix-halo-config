@@ -363,6 +363,14 @@ Effort levels are not budgets: `low` and `minimal` ran out exactly as the defaul
 did. gufo wants `thinking` as an object carrying `type` - `"off"` and
 `{"enabled": false}` are both 400s.
 
+The box now defaults the other way: `gufo_lfm3_run` carries `--think off`, one of
+the Reasoning Defaults block of `serve llm` (`asr`, `tts` and `decision` have no
+such block, so the audio and omni entries keep whatever the model preset says).
+A bare request then answers instead of truncating. It is a default, not a lock -
+`"thinking": {"type": "enabled"}` and `"reasoning_effort": "high"` each reason
+again - so headroom still buys nothing for a client that opts back in, and
+`--reasoning-budget` is the flag that would cap it for them.
+
 Capability fields lie. The inkling2 README says `/v1/models` advertises
 `input_modalities: [text, image]` once a projector is loaded; on gufo 0.35.0 no
 entry carries that key, and llama-swap strips what it does not know anyway. Prove
