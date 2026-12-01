@@ -235,9 +235,8 @@ both land.
 
 ## Engines and their flag sets
 
-Three run macro families (`run`, `gufo_run` / `gufo_ds41_run`, `hipfire_run`)
-with ports and mount sets that differ enough that
-a new entry must copy its engine's macros rather than the nearest neighbour's.
+Run macros differ in ports and mount sets enough that a new entry must copy its
+engine's macros rather than the nearest neighbour's.
 llama-swap expands macros in file order, so the `gufo_*` fragments stay above the
 run macros that use them. `${env.VAR}` is its own syntax for its process
 environment, substituted before macro expansion; an unknown `${MACRO}` or an
@@ -257,20 +256,33 @@ Traps around gufo:
   `--mmproj` moved the same way and is a core `serve llm` option now, which is
   why the entry keeps it with no module installed.
 - After `podman pull`, run `./run-gufo.sh ext update` for whatever the store
-  still holds - one module now, `deepseek41flash`, which `gufo-ds41` needs
-  because `--stream-experts` is not a core option. A module compiled for
-  another gufo build shows `needs update` and is skipped, so `gufo-ds41` fails
-  as an "Unknown option" load error. Nothing announces the skip to a client:
-  `/ready` still answers 200
+  still holds - two modules today: `deepseek41flash`, which `gufo-ds41` needs
+  because `--stream-experts` is not a core option, and `lfm3`, which is the only
+  runner for the five LFM3 entries since no lfm3 arch appears in the Built list.
+  A stale module takes down everything that needs it, not one entry, and says so
+  only as a warning: both `not built for this gufo` lines sat in an otherwise
+  healthy `ls-gufo-flash-next` for two days - image of 2026-11-29, store rebuilt
+  2026-12-01 - while six of the 25 entries could not start. A module compiled
+  for another gufo build shows `needs update` and is skipped, so `gufo-ds41`
+  fails as an "Unknown option" load error. Nothing announces the skip to a
+  client: `/ready` still answers 200
   and the server only logs `extension <name> is not built for this gufo`, so
   read that log after a pull rather than trusting the health check. The update
   needs no window - store only, no GPU, no port, and a running server keeps the
-  set it already loaded. `gufo --version` names the build and the extension API
+  set it already loaded - but it moves a registry install to the release the
+  registry reviews, so it is a version bump as well as a rebuild: that one went
+  0.3.0 -> 0.5.1 and 0.6.2 -> 0.7.0. Read the entry's measured claims before
+  quoting them across a bump, since they belong to the version that was loaded
+  when they were taken. `gufo --version` names the build and the extension API
   it speaks; read both before trusting a module list.
 - A module the image cannot build at all is worse than a stale one, and
   `ext list` says so in its own words ("no reviewed release supports linux and
   extension API x.y.z") rather than as `needs update`. Read the whole list after
   an upgrade, not just the rows belonging to installed modules.
+- `serve asr` and `serve decision` advertise a `--npu` flag (XDNA, naming
+  `lfm3-audio-asr` and `d1`) that no entry here uses and nobody has measured. It
+  points at the same `/dev/accel/accel0` that `npu: 1` holds for one hipfire
+  container, so pricing it means deciding who yields.
 - Loom is not an engine on this box, and since 0.37.0 it is not a way to serve
   Inkling either. The `loom` module was tried and is gone: it builds against the
   image's `libloom_text_embed.so` and seats over the built-in, then dies at
@@ -340,6 +352,16 @@ makes it prompt strength, never a think-token budget - and neither did the
 `"thinking": "off"` form. hipfire's `usage` has no per-second fields and its
 stream carries no `usage` at all, so throughput there is wall-clock divided by
 `completion_tokens`, unlike gufo.
+
+The same trap on the gufo side, where headroom is not the answer: `lfm3-1.7b` on
+the 0.7.0 module returned `content: ""` at `max_tokens` 48 and again at 900 -
+3829 characters of `reasoning_content` at the second, `finish_reason: "length"`
+both times. `"reasoning_effort": "none"`, `"thinking": {"type": "disabled"}`
+and `"chat_template_kwargs": {"enable_thinking": false}` each answered in 2
+tokens with `finish_reason: stop`, and llama-swap forwards all three unchanged.
+Effort levels are not budgets: `low` and `minimal` ran out exactly as the default
+did. gufo wants `thinking` as an object carrying `type` - `"off"` and
+`{"enabled": false}` are both 400s.
 
 Capability fields lie. The inkling2 README says `/v1/models` advertises
 `input_modalities: [text, image]` once a projector is loaded; on gufo 0.35.0 no

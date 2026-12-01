@@ -72,14 +72,18 @@ macros:
     --spec-type draft-mtp --spec-draft-n-max 3 --cache-reuse 256 --cont-batching --ubatch-size 4096
   # yamllint enable rule:line-length
   gufo_cache: /var/cache/gufo
-  # installed by ./run-gufo.sh ext install. One module lives here now:
-  # deepseek41flash, which gufo-ds41 needs for --stream-experts (not a core
-  # `serve llm` option, so a skipped module is an "Unknown option" load error
-  # there). A model loads a module only if its image's extension API matches
-  # the one it was built against, so after every `podman pull` this store reads
-  # "needs update" in gufo extension list until ./run-gufo.sh ext update runs -
-  # and /ready still answers 200 while the module is skipped. Inkling no longer
-  # belongs to this rule; inkling2 is built into the image since 0.37.0.
+  # installed by ./run-gufo.sh ext install. Two modules live here:
+  # deepseek41flash 0.5.1, which gufo-ds41 needs for --stream-experts (not a
+  # core `serve llm` option, so a skipped module is an "Unknown option" load
+  # error there), and lfm3 0.7.0, whose providers are the only runners for the
+  # five entries of the LFM3 family below - no lfm3 arch appears in
+  # `gufo --version`'s Built extensions list, so the module, not core, is what
+  # resolves those weights. A model loads a module only if its image's
+  # extension API matches the one it was built against, so after every
+  # `podman pull` this store reads "needs update" in gufo extension list until
+  # ./run-gufo.sh ext update runs - and /ready still answers 200 while the
+  # module is skipped. Inkling no longer belongs to this rule; inkling2 is
+  # built into the image since 0.37.0.
   gufo_ext: ${home}/.local/share/gufo/extensions
   gufo_image: ghcr.io/gufo-org/toolboxes/gufo-runtime:latest
   # SSL_CERT_FILE: the image carries its CA bundle as one file OpenSSL does not
@@ -253,6 +257,12 @@ models:
   # part resident and pages the 384 routed experts from SSD, filling most of
   # what is left as cache. The Engram table (103 GiB, linked as shard 00006) is
   # read from SSD and never resident.
+  #
+  # The store moved 0.3.0 -> 0.5.1 on 2026-12-01, the image pulled on
+  # 2026-11-29 having left the module stale. `--stream-experts` and
+  # `--expert-cache-bytes` are back in `serve llm --help` with the module
+  # loadable, which is the check that DS41 can start; the load itself is the
+  # 122002 MiB claim, so it was not run here.
   gufo-ds41:
     name: DeepSeek V4.1 Flash IQ1_M (gufo, dspark, streamed experts)
     # useModelName goes upstream; aliases are the names clients may use
@@ -598,10 +608,11 @@ models:
     evict_cost: 30
     concurrencyLimit: 4
 
-  # LFM3 family, from the gufo-org/lfm3-gufo-extension (extension 0.6.2:
-  # providers lfm3 (text), lfm3-vl (vision), lfm3-audio-asr / lfm3-audio-tts
-  # (speech) and d1 (decisions), extension API >= 0.3.20 against the image
-  # the set already runs). The four checkpoints live in
+  # LFM3 family, from the gufo-org/lfm3-gufo-extension (providers lfm3 (text),
+  # lfm3-vl (vision), lfm3-audio-asr / lfm3-audio-tts (speech) and d1
+  # (decisions)). The store moved 0.6.2 -> 0.7.0 on 2026-12-01, when
+  # ./run-gufo.sh ext update rebuilt both installed modules for the 0.3.58 API
+  # of the image pulled on 2026-11-29. The four checkpoints live in
   # /var/lib/models/llama/{lfm3-1.7b,lfm3-vl-2b,lfm3-audio-2b,d1-omni-2b}/,
   # downloaded by gufo model install and verified by gufo model verify.
   # The numbers below are the sweep's measurements (peak = baseline - trough,
@@ -612,6 +623,24 @@ models:
   # sent just afterwards).
   # evict_cost is the small floor of the set, not a measurement: these are
   # 2B-class models and the resident default here is the big-model set.
+  #
+  # The numbers are 0.6.2's and have not been retaken on 0.7.0. What was
+  # retaken is the text entry's reasoning behaviour, and 0.6.2 has no
+  # observation beside it: the module was stale from 2026-11-29, so the set
+  # could not load at all until the rebuild. On 0.7.0 lfm3-1.7b thinks by
+  # default and the think span swallows max_tokens whole - 48 and 900 tokens
+  # both returned content "" with finish_reason length, the second carrying
+  # 3829 characters of reasoning_content. Three request fields answer properly
+  # (2026-12-01, 2 tokens, finish stop): "reasoning_effort": "none",
+  # "thinking": {"type": "disabled"}, "chat_template_kwargs":
+  # {"enable_thinking": false}. Effort does not do it - "low" and "minimal"
+  # still ran out the budget - and gufo refuses "thinking": {"enabled": false}
+  # with "'thinking.type' must be enabled or disabled". Server side the lever
+  # is the Reasoning Defaults block of `serve llm` (--think, --reasoning-budget
+  # N is how many reasoning tokens are allowed before the engine forces the
+  # think span closed) and, per entry, --reasoning-effort. Neither is measured
+  # here: a serve flag is an edit plus a restart of the swap, so the fix stays
+  # client-side until someone takes that window.
 
   lfm3-1.7b:
     name: LFM3 1.7B Q8_0 (gufo)
