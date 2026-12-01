@@ -43,6 +43,12 @@
 # flight, an eviction can) but it is still an interruption: announce it, and run
 # it between requests, per AGENTS.md "Applying a change".
 #
+#   FLOOR=1000 ./run-mem-sweep.sh --run gufo-ds41
+#     FLOOR MiB is the emergency line: MemAvailable is sampled every second for
+#     the whole load and unload is posted the moment it goes under, so the one
+#     entry that wants 122002 of a 124000 pool cannot turn the box into swap.
+#     It is the only abort path either instrument has. Default 1000, 0 disables.
+#
 # Usage:
 #   ./run-mem-sweep.sh                 # dry run: plan + guard, loads nothing
 #   ./run-mem-sweep.sh --run           # the window, over every ${run} entry
@@ -175,21 +181,23 @@ else
   echo "dry run: not pinning, not unloading, not loading"
 fi
 
-CONFIG="$CONFIG" MEM="$MEM" RUN="$RUN" RESTORE="$RESTORE" \
+CONFIG="$CONFIG" MEM="$MEM" RUN="$RUN" RESTORE="$RESTORE" FLOOR="${FLOOR:-1000}" \
+  LOAD_BUDGET="${LOAD_BUDGET:-}" \
   python3 - ${ENTRIES[@]+"${ENTRIES[@]}"} <<'PY'
 """The measuring half of run-mem-sweep.sh. Entries and live claims are read out
 of the config, so this cannot go stale against it the way a hardcoded list does.
 """
-import json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
 
 SWAP = "http://127.0.0.1:8080"
 MEM = os.environ["MEM"]
 CONFIG = os.environ["CONFIG"]
 RUN = os.environ.get("RUN") == "1"
 RESTORE = os.environ.get("RESTORE") or "gufo-flash-next"
+FLOOR = int(os.environ.get("FLOOR") or 0)
 DECODE_TOKENS = 220          # enough to be a real decode; KV is committed at init
 SETTLE_S = 45
-LOAD_BUDGET_S = 300
+LOAD_BUDGET_S = int(os.environ.get("LOAD_BUDGET") or 300)   # 600 for a 122 GiB load
 argv = sys.argv[1:]
 
 
@@ -300,24 +308,53 @@ def measure(entry):
     trough = base
     deadline = time.time() + LOAD_BUDGET_S
     t0 = time.time()
-    how = drive(entry, deadline)
-    answered = round(time.time() - t0, 1)
-    plateau, stable, until = mem_avail(), 0, min(deadline, time.time() + SETTLE_S)
-    while time.time() < until:
-        time.sleep(1)
-        a = mem_avail()
-        trough = min(trough, a)
-        if a == plateau:
-            stable += 1
-            if stable >= 3:
-                break
-        else:
-            plateau, stable = a, 0
+    # drive() blocks until the model answers, which is exactly when the load
+    # lands, so nothing here would see a 122 GiB overshoot in time to stop it.
+    # Sampled in a thread instead: it also makes the trough a 1 s series rather
+    # than whatever the settle loop happened to catch.
+    stop = threading.Event()
+    watch = {"low": base, "at": None}
+
+    def keep_watch():
+        while not stop.is_set():
+            a = mem_avail()
+            if a < watch["low"]:
+                watch["low"], watch["at"] = a, time.time()
+            if FLOOR and a < FLOOR:
+                sh(f"curl -s -m 90 -o /dev/null -X POST {SWAP}/api/models/unload/{entry}")
+                print(f"  GUARD: MemAvailable fell to {a} MiB (floor {FLOOR}) - "
+                      f"unloaded {entry}", flush=True)
+                return
+            time.sleep(1)
+
+    th = threading.Thread(target=keep_watch, daemon=True)
+    th.start()
+    how = answered = None
+    plateau, stable = base, 0
+    try:
+        how = drive(entry, deadline)
+        answered = round(time.time() - t0, 1)
+        plateau, stable, until = mem_avail(), 0, min(deadline, time.time() + SETTLE_S)
+        while time.time() < until:
+            time.sleep(1)
+            a = mem_avail()
+            trough = min(trough, a)
+            if a == plateau:
+                stable += 1
+                if stable >= 3:
+                    break
+            else:
+                plateau, stable = a, 0
+    finally:
+        stop.set()
+        th.join(timeout=5)
+    trough = min(trough, watch["low"])
     settled = max(plateau, trough)
     eng = engine_lines(entry)             # before the unload, or it is gone
     sh(f"curl -s -m 90 -o /dev/null -X POST {SWAP}/api/models/unload/{entry}")
     return {"base": base, "trough": trough, "settled": settled, "peak": base - trough,
-            "resid": base - settled, "answered": answered, "how": how, **eng}
+            "resid": base - settled, "answered": answered, "how": how,
+            "guard": watch["low"] if (FLOOR and watch["low"] < FLOOR) else None, **eng}
 
 
 CFG = parse(CONFIG)
@@ -347,7 +384,13 @@ for e in plan:
         break
     m = measure(e)
     void = evictions(since)
-    rows.append((e, m, f"VOID ({len(void)} eviction line(s))" if void else "ok"))
+    if m["guard"] is not None:
+        status = f"ABORT (guard: hit {m['guard']} MiB)"
+    elif void:
+        status = f"VOID ({len(void)} eviction line(s))"
+    else:
+        status = "ok"
+    rows.append((e, m, status))
     fmt = lambda v: f"{v:>6}" if v is not None else "     -"
     print(f"  {e:20} claim {CFG[e]['claim'] or 0:>6}  base {m['base']:>6}  "
           f"trough {m['trough']:>6}  peak {m['peak']:>6}  resid {m['resid']:>6}  "
