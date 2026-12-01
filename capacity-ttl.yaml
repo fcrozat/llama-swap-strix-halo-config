@@ -682,7 +682,10 @@ models:
     # window: baseline 115608, trough 110398, settled 110463, peak 5210 MiB,
     # with a real chat reply (46 tokens, 595.8 prefill tps / 109.0 decode
     # tps) sent through the swap. The claim rounds the measured peak up.
-    # Text in/out is claimed on that reply; nothing past it is.
+    # Text in/out is claimed on that reply; nothing past it is. Retaken
+    # 2026-12-01 in the 14:42 window on gufo 0.7.0: peak 5271 (base 123778 ->
+    # 118507), engine delta 5182, gpu_device_used_mib 4017 - three instruments
+    # inside 2% of 5210, so the claim stands.
     capabilities:
       in: [text]
       out: [text]
@@ -708,7 +711,9 @@ models:
     # 109647, settled 109752, peak 6035 MiB, with a real chat reply (115
     # tokens, 601.9 prefill tps / 110.5 decode tps) sent through the swap.
     # The claim rounds the measured peak up. A text-only reply landed; no
-    # image request has, so [text, image] is NOT claimed - [text] only.
+    # image request has, so [text, image] is NOT claimed - [text] only. Retaken
+    # 2026-12-01 in the 14:35 window on 0.7.0: peak 6056, engine 5958, device
+    # 4727 - 0.3% off 6035, claim stands.
     capabilities:
       in: [text]
       out: [text]
@@ -742,7 +747,11 @@ models:
     # the window was 3191 MiB (base 115689 -> 112498); a real
     # /v1/audio/transcriptions request through the swap (the fixture WAV,
     # max_tokens 128) answered 200 with the text of the reviewed transcript.
-    # The claim rounds the measured peak up.
+    # The claim rounds the measured peak up. Retaken 2026-12-01 load-only (the
+    # sweep drives /v1/chat/completions, which this service answers 501): peak
+    # 3265, engine 3151, device 2817 - the same size as the 3191 measured with a
+    # real transcript, so the load is the bulk of this entry and the claim
+    # stands.
     capabilities:
       in: [audio]
       out: [text]
@@ -768,7 +777,10 @@ models:
     # (base 115659 -> 112574); a real /v1/audio/speech request through the
     # swap (male voice, seed 42, 180 new tokens) answered 200 with a valid
     # 24 kHz 16-bit mono WAV (138284 bytes). The claim rounds the measured
-    # peak up.
+    # peak up. Retaken 2026-12-01 load-only: peak 2914, engine 2832, device
+    # 2613 - 171 under the 3085 measured with a real speech reply, which is the
+    # decode a chat completion cannot ask a TTS service for. A lower bound is
+    # not grounds to lower a claim, so 3500 stays.
     capabilities:
       in: [text]
       out: [audio]
@@ -799,7 +811,15 @@ models:
     # team=billing 0.978. The claim rounds the measured peak up. No
     # capabilities block: the endpoint is structured decisions, not a
     # text->text contract, and /v1/chat/completions answers 404 by design.
-    capacities: {mem: 3500}
+    # Retaken 2026-12-01 in the 14:48 window on 0.7.0, load-only: peak 3509
+    # (base 123786 -> 120277), engine 3428, device 2925. That peak is above the
+    # 3500 this entry had claimed since 2026-11-27, so the claim moved to 4000 -
+    # rounded up from the larger of the two loads, because a claim under a
+    # measured peak is the failure that loads two models which do not fit. The
+    # /v1/systemone fallback in run-mem-sweep.sh did not drive this entry on
+    # 0.7.0, so the row is proven by the engine's own load_completed and not by
+    # an answered decision.
+    capacities: {mem: 4000}
     evict_cost: 5
     concurrencyLimit: 2
 

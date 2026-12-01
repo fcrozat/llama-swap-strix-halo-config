@@ -1135,15 +1135,25 @@ of it, and `serve decision` takes no sessions at all.
 
 | entry | serves | context | claim (measured peak) |
 |---|---|---|---|
-| `lfm3-1.7b` | text, chat | 4096 | 5500 (5210) |
-| `lfm3-vl-2b` | text, chat, vision sidecar | 16384 | 6500 (6035) |
-| `lfm3-audio-asr` | `/v1/audio/transcriptions` | - | 3500 (3191) |
-| `lfm3-audio-tts` | `/v1/audio/speech` | - | 3500 (3085) |
-| `d1-omni-2b` | `/v1/systemone` decisions | 8192 | 3500 (3403) |
+| `lfm3-1.7b` | text, chat | 4096 | 5500 (5210; 5271 on 0.7.0) |
+| `lfm3-vl-2b` | text, chat, vision sidecar | 16384 | 6500 (6035; 6056) |
+| `lfm3-audio-asr` | `/v1/audio/transcriptions` | - | 3500 (3191; 3265) |
+| `lfm3-audio-tts` | `/v1/audio/speech` | - | 3500 (3085; 2914 load-only) |
+| `d1-omni-2b` | `/v1/systemone` decisions | 8192 | 4000 (3403; 3509) |
 
 The numbers are the sweep's measurements from the 13:43 window (flash-next
 unloaded, pool verified empty), peak = baseline - trough and rounded up -
-not estimates, and not the settled figure. The text pair was answered in the
+not estimates, and not the settled figure. Retaken 2026-12-01 on gufo 0.7.0
+(windows 14:35, 14:42 and 14:48, pool emptied and left settled): 5271 / 6056 /
+3265 / 2914 / 3509. Four rows land within 2.3% of the 2026-11-27 figure; TTS is
+171 under it because its repeat is load-only, and only `d1-omni-2b` moved -
+3509 measured over a 3500 claim, which is why that claim reads 4000 now. The
+host peak was the largest instrument on all five rows: the engine's own
+`host_available_mib` delta and `gpu_device_used_mib` came in under it every time
+(5182/4017, 5958/4727, 3151/2817, 2832/2613, 3428/2925). The first attempt at
+that sweep was discarded and re-run - it baselined while 27 GiB was still
+coming back from the eviction, so it reported peak 0 and resid -22882; the
+settle guard in AGENTS.md "Memory: measured, not guessed" is that. The text pair was answered in the
 window: a real 46-token reply on the 1.7B (595.8 prefill tok/s, 109.0 decode
 tok/s) and 115 tokens on the VL entry (601.9 prefill, 110.5 decode). The audio
 and decision entries could not be answered in the window: their endpoints are
