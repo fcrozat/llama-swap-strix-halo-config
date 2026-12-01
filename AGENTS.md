@@ -141,12 +141,27 @@ staging buffers rather than the model and under-states the load 7x. What would
 settle the device figure is a second model loaded beside it with /proc/meminfo
 watched the whole way, not a third reading of the same load.
 
+`run-mem-sweep.sh` reads all three per load and prints the winner beside the row
+(`peak`, `resid`, `eng`, `dev`), because by hand a row gets adopted from
+whichever instrument happened to be read first. The engine lines have to be read
+out of `podman logs` before the unload removes the container, which is why they
+are taken inside the measurement rather than after it. The suggestion rounds the
+winner UP to the next 500: until 2026-12-01 it rounded to nearest, which offered
+6000 for a measured 6056 - a claim below what the load cost, in the one
+direction that loads two models which do not fit.
+
 llama.cpp logs no `host_available_mib` at all, so for its entries the method is
-to sample `/run/host/proc/meminfo` every half second across the load and take
-the trough. Two things make that trustworthy. Empty the pool first and verify it
-empty: this box answers from one of its own models, so a request you did not
-plan for reloads 112 GiB between two entries and the baseline becomes the model
-being evicted - two rows of the first sweep were void that way. And take a
+to sample meminfo every half second across the load and take the trough
+(`/run/host/proc/meminfo` where it exists; this distrobox has no `/run/host/proc`
+and the fallback `/proc/meminfo` is the host's - `MemTotal` there is the full
+124.4 GiB and a `--pid=host` read agrees within 40 MiB). Two things make that
+trustworthy. Empty the pool first and verify it *settled*, not merely empty: the
+2026-12-01 sweep printed 96650 MiB free with no `ls-*` resident and 123865 a
+minute later, and its first row baselined into that rise, reading peak 0 and
+resid -22882 - so the script waits for MemAvailable to plateau before the first
+baseline now. And this box answers from one of its own models, so a request you
+did not plan for reloads 112 GiB between two entries and the baseline becomes
+the model being evicted - two rows of the first sweep were void that way. And take a
 repeat: qwen3.8-27b measured 54883, then 54674 with its 17 GiB of weights
 already in the page cache, 0.4% apart, which is what shows the trough is the
 resident set and not cached file reads. Settled and trough agreed on every row

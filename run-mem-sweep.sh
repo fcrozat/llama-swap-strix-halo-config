@@ -13,6 +13,13 @@
 #     model reporting 6.4 GiB of RSS was holding 111.8 GiB, the rest being kfd
 #     device memory no container stat shows. So this samples MemAvailable and
 #     takes peak = baseline - trough.
+#   * On a gufo entry the host is not honest *alone*: one load moved
+#     MemAvailable by 41208 while reporting `gpu_device_used_mib=56348`
+#     (AGENTS.md, "Memory: measured, not guessed"). So each load also reads the
+#     engine's own `load_started` / `load_completed` lines out of `podman logs`
+#     before the unload removes the container, and the suggested claim is the
+#     largest of the instruments with the winner named on the row - which
+#     instrument a number came from is part of the number.
 #   * A baseline is only good if the pool was empty when it was taken. This box
 #     answers from one of its own models, so any request made between two
 #     entries reloads the resident one and the baseline becomes the model being
@@ -120,7 +127,20 @@ take_window() {
       -X POST "http://$PIN/api/models/unload/${n#ls-}"
   done
   for _ in $(seq 1 90); do [ -z "$(resident)" ] && break; sleep 2; done
-  echo "resident now: [$(resident)]  $(free_mib) MiB free"
+  # Empty is not the same as settled. 2026-12-01: the last container was gone at
+  # 96650 MiB free and the pool was at 123865 a minute later - 27 GiB still on
+  # its way back. A baseline taken into that rise sits *below* the load it is
+  # supposed to bracket, so peak reads 0 and resid goes negative, which is what
+  # the first row of that sweep did. Wait for the reclaim to stop.
+  prev=$(free_mib) stable=0
+  for _ in $(seq 1 45); do
+    sleep 2; now=$(free_mib)
+    drift=$(( now > prev ? now - prev : prev - now ))
+    [ "$drift" -le 200 ] && stable=$(( stable + 1 )) || stable=0
+    prev=$now
+    [ "$stable" -ge 3 ] && break
+  done
+  echo "resident now: [$(resident)]  $(free_mib) MiB free (settled)"
   if [ -n "$(resident)" ]; then
     echo "ABORT: pool would not empty - a load now would evict it"
     exit 1
@@ -258,6 +278,23 @@ def drive(entry, deadline):
     return None
 
 
+def engine_lines(entry):
+    """What the engine itself says this load cost, from its container log.
+
+    Only gufo prints these. `host_available_mib` is on both load lines, so the
+    delta is the engine's own view of what the host gave up; weights it staged
+    and never uploaded to the device are invisible to that delta, which is why
+    `gpu_device_used_mib` at `load_completed` is weighed beside it and not after
+    it. llama.cpp logs neither, so both stay None and the host stands alone.
+    Has to run before the unload takes the container, and its log, away.
+    """
+    txt = sh(f"podman logs ls-{entry} 2>&1") or ""
+    avail = [int(n) for n in re.findall(r"host_available_mib=(\d+)", txt)]
+    dev = [int(n) for n in re.findall(r"gpu_device_used_mib=(\d+)", txt)]
+    return {"eng": (avail[0] - avail[-1]) if len(avail) >= 2 else None,
+            "dev": dev[-1] if dev else None}
+
+
 def measure(entry):
     base = mem_avail()                    # pool verified empty before this ran
     trough = base
@@ -277,9 +314,10 @@ def measure(entry):
         else:
             plateau, stable = a, 0
     settled = max(plateau, trough)
+    eng = engine_lines(entry)             # before the unload, or it is gone
     sh(f"curl -s -m 90 -o /dev/null -X POST {SWAP}/api/models/unload/{entry}")
     return {"base": base, "trough": trough, "settled": settled, "peak": base - trough,
-            "resid": base - settled, "answered": answered, "how": how}
+            "resid": base - settled, "answered": answered, "how": how, **eng}
 
 
 CFG = parse(CONFIG)
@@ -310,10 +348,11 @@ for e in plan:
     m = measure(e)
     void = evictions(since)
     rows.append((e, m, f"VOID ({len(void)} eviction line(s))" if void else "ok"))
+    fmt = lambda v: f"{v:>6}" if v is not None else "     -"
     print(f"  {e:20} claim {CFG[e]['claim'] or 0:>6}  base {m['base']:>6}  "
-          f"trough {m['trough']:>6}  settled {m['settled']:>6}  peak {m['peak']:>6}  "
-          f"resid {m['resid']:>6}  {m['answered']}s via {m['how'] or 'UNDROVE'}  "
-          f"{rows[-1][2]}")
+          f"trough {m['trough']:>6}  peak {m['peak']:>6}  resid {m['resid']:>6}  "
+          f"eng {fmt(m['eng'])}  dev {fmt(m['dev'])}  "
+          f"{m['answered']}s via {m['how'] or 'UNDROVE'}  {rows[-1][2]}")
 
 print(f"restoring {RESTORE} ...")
 try:
@@ -322,14 +361,33 @@ try:
 except Exception as ex:
     print(f"  restore failed ({type(ex).__name__}: {ex}) - the next request pays the "
           "cold load")
-keep = [r for r in rows if r[2] == "ok" and r[1]["how"]]
+# A row counts when the load is proven, which is either an answered request or
+# the engine's own load_completed line. The audio entries answer nothing a chat
+# completion can carry, so `how` stays None on a load that really happened and
+# really moved the pool; dropping them threw away good rows.
+keep = [r for r in rows if r[2] == "ok" and (r[1]["how"] or r[1]["eng"] is not None)]
 if keep:
-    print("\nentry                 live    peak   resid   suggested")
+    print("\nentry                 live    peak   resid     eng     dev  suggested  from")
     for e, m, _ in keep:
-        best = max(m["peak"], m["resid"])
-        sug = int(round(best / 500) * 500)
+        # The largest instrument wins. Under-claiming is the failure that loads
+        # two models which do not fit; over-claiming only evicts early. Naming
+        # the winner is what lets the config sentence say where the number came
+        # from, which AGENTS.md asks for.
+        won = {"peak": m["peak"], "resid": m["resid"],
+               "engine": m["eng"] or 0, "device": m["dev"] or 0}
+        src = max(won, key=won.get)
+        # Round UP, never to nearest: on 2026-12-01 the nearest-500 rule offered
+        # 6000 for a measured peak of 6056, i.e. a claim below what the load
+        # actually cost - the direction that loads two models which do not fit.
+        sug = ((won[src] + 499) // 500) * 500
         print(f"{e:20} {CFG[e]['claim'] or 0:>6}  {m['peak']:>6}  {m['resid']:>6}"
-              f"   {sug:>6}  {sug - (CFG[e]['claim'] or 0):+}")
+              f"  {m['eng'] or 0:>6}  {m['dev'] or 0:>6}  {sug:>9}  "
+              f"{sug - (CFG[e]['claim'] or 0):+} {src}")
+    logged = [e for e, m, _ in keep if not m["how"]]
+    if logged:
+        print(f"  {' '.join(logged)}: loaded and measured on the engine's own "
+              "load_completed, but never answered a request - the row is a load, "
+              "not a decode")
 print(f"window: {int(time.time() - t0)} s over {len(rows)} entries, "
       f"{len(rows) - len(keep)} voided or undriven - write the kept ones into the "
       "config by hand, each with its method beside it")
