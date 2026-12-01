@@ -646,14 +646,19 @@ models:
   # still ran out the budget - and gufo refuses "thinking": {"enabled": false}
   # with "'thinking.type' must be enabled or disabled". Server side the lever
   # is the Reasoning Defaults block of `serve llm` (--think, --reasoning-budget
-  # N caps the reasoning tokens before the engine closes the span, and
-  # --reasoning-effort). `--think off` is set on gufo_lfm3_run since the restart
-  # of 2026-12-01 13:47: a bare request, no reasoning field at all, answers
-  # "module ok" in 2 tokens with finish stop and reasoning_content empty, on
-  # both text entries. It stayed a default rather than becoming a lock -
-  # "thinking": {"type": "enabled"} and "reasoning_effort": "high" each reason
-  # again, 213 and 237 characters - so a client that wants the span can still
-  # take one and is then back under the same max_tokens trap. asr, tts and
+  # N, --reasoning-effort). `--think off` is set on gufo_lfm3_run since the
+  # restart of 2026-12-01 13:47: a bare request, no reasoning field at all,
+  # answers "module ok" in 2 tokens with finish stop and reasoning_content
+  # empty, on both text entries. It stayed a default rather than becoming a
+  # lock - "thinking": {"type": "enabled"} and "reasoning_effort": "high" each
+  # reason again - and --reasoning-budget is deliberately not set: the question
+  # that came back empty at 900 took 1345 reasoning tokens and answered
+  # correctly at 2000, so a cap small enough to be worth configuring would close
+  # a span that was still converging and trade an empty reply for a wrong one.
+  # Two easier questions cost 108 and 124 reasoning tokens, which is what
+  # "give it headroom" means for this shape - plan on 2000. A client cannot cap
+  # the span itself: thinking.budget, .budget_tokens and thinking.max_tokens are
+  # each accepted and ignored, unlike the enum errors above. asr, tts and
   # decision have no Reasoning Defaults block (--think is absent from their
   # help), so the audio and omni entries were left as they were.
 

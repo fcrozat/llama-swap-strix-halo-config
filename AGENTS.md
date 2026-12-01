@@ -340,8 +340,10 @@ pool: `hipfire list` (does the store read, which tag is each file) and
 under a minute and load nothing - with 8.7 GiB free, `fit` on flash-next said
 "installed, 116.7 GiB" and "DOES NOT FIT", which was the whole answer.
 
-Give thinking models headroom - `max_tokens` near 1000 or more. Asked for 220,
-Inkling spent 218 of them on reasoning and returned empty `content`.
+Give thinking models headroom — `max_tokens` near 1000 or more, and past that
+for a 1.7B, which thinks longer than a bigger model to get the same answer.
+Asked for 220, Inkling spent 218 of them on reasoning and returned empty
+`content`.
 
 Hipfire's Qwen tags are that trap with a documented fix: `max_tokens` covers the
 `<think>` span, so 64 and 400 both came back `content: ""`,
@@ -368,8 +370,14 @@ the Reasoning Defaults block of `serve llm` (`asr`, `tts` and `decision` have no
 such block, so the audio and omni entries keep whatever the model preset says).
 A bare request then answers instead of truncating. It is a default, not a lock -
 `"thinking": {"type": "enabled"}` and `"reasoning_effort": "high"` each reason
-again - so headroom still buys nothing for a client that opts back in, and
-`--reasoning-budget` is the flag that would cap it for them.
+again - so advise a client that opts back in headroom, not a cap: the machines
+and widgets question came back empty at 900 and then answered correctly after
+1345 reasoning tokens at 2000. `--reasoning-budget` therefore stays unset - a
+number small enough to be worth having would cut short a thought that was still
+converging, trading an empty reply for a wrong one. A client cannot cap its own
+span either: `thinking.budget`, `.budget_tokens` and `.max_tokens` are each
+accepted and silently ignored, which is worse than the 400 that the enum
+fields get elsewhere.
 
 Capability fields lie. The inkling2 README says `/v1/models` advertises
 `input_modalities: [text, image]` once a projector is loaded; on gufo 0.35.0 no
