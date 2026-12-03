@@ -20,3 +20,9 @@
 # bookkeeping, not part of a routing config - and the next harness release can
 # put anything at all in there.
 .pi/
+
+# The same for the plans that harness writes mid-task: plan/<date>_<desc>.md,
+# reviewed with show_plan and then superseded by the commit it led to. They carry
+# a working session's probe output and sometimes its absolute paths, which is the
+# surface PUBLISHING.md keeps personal; what outlives the task is in TODO.md.
+plan/
