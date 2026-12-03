@@ -8,7 +8,8 @@ than to this tree.
 Measured 2026-11-22 through 2026-11-27. Three entries were already declared from
 a load before this week: gufo-flash-next 112000 (111.8 GiB), gufo-inkling and
 gufo-ds41 122000, measured 122002 - the first entry found claiming less than it
-costs, and it now declares the measurement (§2). Four more - the `hipfire-*` set
+costs, and it now declares the measurement (§2). Retaken 2026-12-01 on gufo
+0.7.0 at 122930, so that entry declares 123000 today. Four more - the `hipfire-*` set
 - are composed from the engine's own load lines, which is a different method and
 says so in the entry (section 5). The other ten were claims, and flash-next was
 3.3x under-declared until someone measured it; §1 has the figures. gufo-inkling
@@ -102,7 +103,7 @@ one (below). Reduction is the lever, and the llama.cpp half of it is pulled
 re-swept against an empty pool at 17:41-17:51, which takes 51000 of claim out of
 a 124000 pool. The gufo side, where `gufo_serve_tail` still carries `--context
 131072`, was weighed against that and left alone - which is why the two largest
-claims on the box, ds41's 122000 and inkling's 57000, are untouched by any of
+claims on the box, ds41's 123000 and inkling's 57000, are untouched by any of
 today's arithmetic, and why that is a decision rather than a leftover (the
 `gufo_serve_tail` comment carries the reason).
 
@@ -244,8 +245,8 @@ the direction the config comment asked for. It was 118000, a placeholder at
 now 124000, because gufo-ds41 measured 122002 and a ceiling below a model means
 llama-swap declines to start it (§2). So the pool is 97.3% of physical RAM and
 there is no headroom left in the arithmetic - what protects the box is that the
-top two claims (122000, 112000) cannot fit much of anything beside them, the
-cheapest claim being 9000. That arithmetic was only as good as the ten guesses,
+top two claims (123000, 112000) cannot fit much of anything beside them - the
+cheapest claim in the file is 2500, and even that pair is over the ceiling. That arithmetic was only as good as the ten guesses,
 and it was not good: under the old claims llama-swap would happily run
 qwen3.6-27b-q8 and qwen3.8-27b-q8 together for 90000 of pool while the pair
 actually wanted 138544 - 14 GiB more than the box has, and more than the
@@ -473,6 +474,34 @@ and 122000 of 124000 leaves less than the cheapest claim, so it loads alone and
 every other model is evicted to make room - including the flash-next the preload
 keeps warm. What was written down instead of measured is nothing: both numbers
 are the load's own.
+
+**Retaken 2026-12-01 on gufo 0.7.0: the same load, 928 MiB hungrier.** Pinned
+window 15:08-15:14, pool emptied and left settled at 123981 before it started,
+`deepseek41flash 0.5.1` on extension API 0.3.58, same flags. Base 123951 ->
+trough **1021** = **122930 MiB** peak, the engine's own delta 122792, device
+120649 of 122880, and 183.7 s to an answered chat through the swap rather than
+the 133.9 s to `load_completed` the 2026-11-24 load reported. Four instruments,
+and the host delta and the engine delta landed 138 MiB apart - the closest two
+instruments have agreed on this box, and the reason this row needed no tie-break.
+
+- The claim moves to 123000 (nearest 500 rounded up). `pools.mem` at 124000
+  still admits it, so nothing about who gets evicted changes: 123000 plus the
+  cheapest claim in the file, 2500, is still over the ceiling.
+- What actually changed is the margin. That load left 2453 MiB; this one left
+  **1021**. `SwapTotal: 0` on this machine, so nothing absorbs an overshoot - a
+  claim that understates its model does not slow the box, it lets the OOM killer
+  choose which container dies. Same 0.76% of a 122 GiB load, and a completely
+  different failure distance.
+- Which is why the sweep now aborts on a floor: this window ran with
+  `FLOOR=1000` and came within 21 MiB of pulling it. Do not read that as the
+  floor being tuned well - it was set from the arithmetic, and the load was
+  worse than the arithmetic.
+- What moved between the two loads is not isolated: same entry, same flags,
+  different engine build and a cold page cache. 928 MiB on this load is 0.76%;
+  nothing here attributes it to either cause.
+- Worth saying plainly because §Tests is a rule about not trusting fields: this
+  is the first time DS41 has run on 0.7.0, and `ext list` saying
+  `[installed, ready]` was not the evidence. The load answering is.
 
 The footprint lever stays available and is the better half if that exclusivity
 stops being acceptable: cut `--context` from 131072 and re-measure the delta,

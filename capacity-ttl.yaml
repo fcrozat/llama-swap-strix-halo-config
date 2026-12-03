@@ -191,7 +191,6 @@ macros:
     ${hipfire_dir}:/home/hipfire/.hipfire/models:ro,z --volume
     ${hipfire_cache}:/var/cache/hipfire:z --publish 127.0.0.1:${PORT}:11435
     ${hipfire_image}
-
 routing:
   router:
     use: capacity
@@ -203,13 +202,17 @@ routing:
           # went up to 124000 on 2026-11-24 because gufo-ds41 measured 122002 on
           # a free pool: a ceiling under the largest model means llama-swap
           # refuses to start that model, a worse failure than a tight box.
+          # Retaken 2026-12-01 on gufo 0.7.0 at 122930, claim moved to 123000,
+          # so the ceiling still admits it - with 1000 MiB to spare and no swap
+          # behind either of them.
           # 124000 is 97.3% of the 127386 MiB this machine has, and 124910 is
           # the most free RAM seen here with nothing resident - so the pool is
           # the machine, with no headroom to speak of. What keeps it standing is
-          # exclusivity: the top two claims (122000, 112000) fit almost nothing
-          # alongside them, the cheapest claim being 9000. The number to revisit
+          # exclusivity: the top two claims (123000, 112000) fit almost nothing
+          # alongside them - the cheapest claim in this file is 2500 and even
+          # that pair is over the pool. The number to revisit
           # is ds41's footprint (--context 131072 at 2 sessions is where its
-          # 122002 comes from), not this one. That one was looked at on
+          # 122930 comes from), not this one. That one was looked at on
           # 2026-11-24 and left as it is - see the gufo_serve_tail comment.
           # TODO.md §2.
           mem: 124000
@@ -270,8 +273,10 @@ models:
   # The store moved 0.3.0 -> 0.5.1 on 2026-12-01, the image pulled on
   # 2026-11-29 having left the module stale. `--stream-experts` and
   # `--expert-cache-bytes` are back in `serve llm --help` with the module
-  # loadable, which is the check that DS41 can start; the load itself is the
-  # 122002 MiB claim, so it was not run here.
+  # loadable, which is the check that DS41 can start. The load itself was run on
+  # 2026-12-01 in a pinned window and answered: 122930 MiB of host, 183.7 s to
+  # the first reply, MemAvailable bottoming at 1021 MiB with no swap to catch
+  # anything. The entry carries the figures.
   gufo-ds41:
     name: DeepSeek V4.1 Flash IQ1_M (gufo, dspark, streamed experts)
     # useModelName goes upstream; aliases are the names clients may use
@@ -292,14 +297,26 @@ models:
     # 2026-11-24 on a free pool, first load of this model here: host available
     # 124455 -> 2453 = 122002 MiB (2 sessions, 131072 context,
     # --stream-experts, dspark draft, disk cache on), 133.9 s to
-    # load_completed, gpu_device_used_mib 120143 of 122880. What it declared,
+    # load_completed, gpu_device_used_mib 120143 of 122880.
+    # Retaken 2026-12-01 on gufo 0.7.0 with deepseek41flash 0.5.1 (extension API
+    # 0.3.58), in a pinned window over a pool emptied and left settled: base
+    # 123951 -> trough 1021 = 122930 MiB peak, the engine's own delta 122792,
+    # device 120649, 183.7 s to an answered chat through the swap. Four
+    # instruments, and the two independent ones land 138 MiB apart, which is the
+    # closest they have ever agreed on this box. That peak is 928 over what this
+    # entry claimed, so the claim is 123000. Read the trough, though: this model
+    # leaves the machine with 1021 MiB available, and SwapTotal is 0, so the run
+    # macro's own arithmetic is the only thing between this load and the OOM
+    # killer - which is why run-mem-sweep.sh now carries a FLOOR it will abort
+    # on. The module being [installed, ready] was not evidence on its own: the
+    # load answering is. What it declared,
     # 114000, was 8002 MiB under that and the pool was 118000 - the entry was
     # permitted to start something the box cannot hold, the exact condition
     # this file exists to prevent. Decided 2026-11-24: the ceiling went up to
     # 124000 (see routing above) and the claim now states the measurement, so
     # the model stays loadable and the pool admits the truth. Consequence to
-    # know before asking for it: 122000 of 124000 leaves less than the cheapest
-    # claim (9000), so ds41 loads alone or not at all and everything else is
+    # know before asking for it: 123000 of 124000 leaves less than the cheapest
+    # claim (2500), so ds41 loads alone or not at all and everything else is
     # evicted for it - that 133.9 s reload is the price. Cutting --context is
     # the lever if that stops being acceptable; it was asked on 2026-11-24 and
     # left alone, because this is the family with long-context traffic, so the
@@ -309,7 +326,7 @@ models:
     # measurement. Lowering pools.mem under this claim would make ds41 refuse
     # rather than evict, trading a warm model nobody misses for this entry being
     # unaskable. TODO.md §2.
-    capacities: {mem: 122000}
+    capacities: {mem: 123000}
     evict_cost: 60
     concurrencyLimit: 1
 
@@ -1240,4 +1257,3 @@ models:
     capacities: {mem: 28000}
     evict_cost: 30
     concurrencyLimit: 4
-

@@ -59,7 +59,9 @@ requests that fail.
 Health is `/health` (swap) and `/ready` (a loaded engine). `/api/version` gives
 the build actually running - `version`, `commit`, `build_date` - which is how a
 package upgrade is confirmed. `/v1/models/{id}` is not implemented - it 404s for
-good ids too, so never treat it as a health check.
+good ids too, so never treat it as a health check. Neither is `/api/models` nor
+`/api/allmodels`, so a `capacities.mem` claim is not readable over HTTP at all:
+read the file, or the router's own `capacity: model=` journal line.
 
 ## Ours vs vendored
 
@@ -107,10 +109,13 @@ The pool is the binding constraint, not the GPU -
 once, `evict_cost` decides who leaves, `globalTTL: 900` reclaims after idle, and
 `npu: 1` keeps a single hipfire container on `/dev/accel/accel0`. That ceiling
 was raised to its current value rather than tightened: 124000 is 97.3% of the
-box, because the largest measured model costs 122002 and a ceiling below a model
+box, because the largest measured model costs 122930 - gufo-ds41, retaken on
+0.7.0, against the 122002 that set the ceiling - and a ceiling below a model
 means llama-swap refuses to start it. Nothing protects the machine except that
-the top two claims cannot coexist with much of anything.
-
+the top two claims cannot coexist with much of anything. Nothing cushions an
+overshoot either: `SwapTotal: 0` on this box, so a claim that under-states its
+model does not degrade it slowly, it hands the OOM killer the choice of victim.
+ds41 resident leaves 1021 MiB of MemAvailable, and that is the whole margin.
 Why a model vanished is one grep, and it is also the check on the measurement
 below: `journalctl --user -u llama-swap | grep 'capacity: model='` prints
 `capacity: model=gufo-flash-next evict=[loom-inkling] pools=map[mem:118000 ...]`
@@ -354,7 +359,6 @@ pool: `hipfire list` (does the store read, which tag is each file) and
 `hipfire fit <tag>` (installed, size, whether it fits, which route) take well
 under a minute and load nothing - with 8.7 GiB free, `fit` on flash-next said
 "installed, 116.7 GiB" and "DOES NOT FIT", which was the whole answer.
-
 Give thinking models headroom — `max_tokens` near 1000 or more, and past that
 for a 1.7B, which thinks longer than a bigger model to get the same answer.
 Asked for 220, Inkling spent 218 of them on reasoning and returned empty
