@@ -1373,9 +1373,12 @@ Still open, in the order that costs least first:
 
 Added 2026-12-03: `${faf_pod}` / `${faf_run}` / `${faf_image}` / `${faf_model}`
 in the macros, one entry `faf-flash-next`, and `./run-fastasfuck.sh`.
-`-validate` reads 26 models where it read 25. **Not applied** - no restart has
-been taken, so nothing running knows the id yet - and no load has happened
-either, which is what this section is for.
+`-validate` reads 26 models where it read 25. **Applied** on 2026-12-03 at
+12:42, announced: `daemon-reload` + `restart`, `/health` back to 200 in 4 s,
+the preload's `Health check passed on http://localhost:10006/ready` 66 s later,
+and both `faf-flash-next` and its alias in `/v1/models` - 32 ids, because
+aliases are listed beside their entries. Nothing has been evicted for it and no
+load of the model itself has happened, which is what this section is for.
 
 The model is `Cheblan/ThinkingCap-Qwen3.8-Flash-Next-faf` (a thinking-cap
 fine-tune of Flash Next in the `.faf` format, not the GGUF the other two Flash
