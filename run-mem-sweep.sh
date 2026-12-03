@@ -13,6 +13,12 @@
 #     model reporting 6.4 GiB of RSS was holding 111.8 GiB, the rest being kfd
 #     device memory no container stat shows. So this samples MemAvailable and
 #     takes peak = baseline - trough.
+#   * `suggested` is what was resident when the first prompt was answered. For
+#     an engine that sizes itself to the pool (`low-memory adapt`: faf's
+#     prompt-cache RAM tier) that is a FLOOR, not the worst case - the tier grows
+#     into the free pool afterwards, bounded only by the floor its own log names.
+#     Those rows are priced at the pool minus that floor; AGENTS.md, and the foot
+#     note under the table says which rows this applies to.
 #   * On a gufo entry the host is not honest *alone*: one load moved
 #     MemAvailable by 41208 while reporting `gpu_device_used_mib=56348`
 #     (AGENTS.md, "Memory: measured, not guessed"). So each load also reads the
@@ -295,12 +301,16 @@ def engine_lines(entry):
     `gpu_device_used_mib` at `load_completed` is weighed beside it and not after
     it. llama.cpp logs neither, so both stay None and the host stands alone.
     Has to run before the unload takes the container, and its log, away.
+
+    faf prints neither field, so both stay None for it - but its startup block
+    says it adapts, which is the other thing the row needs to carry.
     """
     txt = sh(f"podman logs ls-{entry} 2>&1") or ""
     avail = [int(n) for n in re.findall(r"host_available_mib=(\d+)", txt)]
     dev = [int(n) for n in re.findall(r"gpu_device_used_mib=(\d+)", txt)]
     return {"eng": (avail[0] - avail[-1]) if len(avail) >= 2 else None,
-            "dev": dev[-1] if dev else None}
+            "dev": dev[-1] if dev else None,
+            "adapt": bool(re.search(r"low-memory adapt", txt))}
 
 
 def measure(entry):
@@ -426,6 +436,13 @@ if keep:
         print(f"{e:20} {CFG[e]['claim'] or 0:>6}  {m['peak']:>6}  {m['resid']:>6}"
               f"  {m['eng'] or 0:>6}  {m['dev'] or 0:>6}  {sug:>9}  "
               f"{sug - (CFG[e]['claim'] or 0):+} {src}")
+    adaptive = [e for e, m, _ in keep if m.get("adapt")]
+    if adaptive:
+        print(f"  {', '.join(adaptive)}: the engine said it adapts, so `suggested`"
+              " is the resident set at first token, not the worst case. Its RAM"
+              " caches grow into the free pool up to the floor the same log line"
+              " names; price the row at the pool minus that floor (AGENTS.md), or"
+              " the claim admits a co-tenant those caches will then take from it.")
     logged = [e for e, m, _ in keep if not m["how"]]
     if logged:
         print(f"  {' '.join(logged)}: loaded and measured on the engine's own "

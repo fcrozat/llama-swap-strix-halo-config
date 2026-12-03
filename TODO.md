@@ -1369,7 +1369,7 @@ Still open, in the order that costs least first:
 - Whether the two variants keep Base's `language` trap (full name, `en`
   answers 500). Same engine, so assumed until asked.
 
-## 12. fastasfuck is on the box: one composed claim and six things to prove
+## 12. fastasfuck is on the box: one measured claim and the things still open
 
 Added 2026-12-03: `${faf_pod}` / `${faf_run}` / `${faf_image}` / `${faf_model}`
 in the macros, one entry `faf-flash-next`, and `./run-fastasfuck.sh`.
@@ -1377,8 +1377,9 @@ in the macros, one entry `faf-flash-next`, and `./run-fastasfuck.sh`.
 12:42, announced: `daemon-reload` + `restart`, `/health` back to 200 in 4 s,
 the preload's `Health check passed on http://localhost:10006/ready` 66 s later,
 and both `faf-flash-next` and its alias in `/v1/models` - 32 ids, because
-aliases are listed beside their entries. Nothing has been evicted for it and no
-load of the model itself has happened, which is what this section is for.
+aliases are listed beside their entries. Nothing has been evicted for it. The
+model loaded for the first time at 13:07 the same day, inside the sweep's window,
+and item 1 below is that row.
 
 The model is `Cheblan/ThinkingCap-Qwen3.8-Flash-Next-faf` (a thinking-cap
 fine-tune of Flash Next in the `.faf` format, not the GGUF the other two Flash
@@ -1402,26 +1403,33 @@ it is, what it can do.
 
 | | value | source |
 |---|---|---|
-| `capacities.mem` | 115000 | upstream's README budget table, re-totalled and rounded up |
-| resident before any prompt is cached | ~92000 | the same table minus the 22.0 GiB RAM tier |
-| load time | unknown | never loaded here |
-| tok/s | unknown | never asked here |
+| `capacities.mem` | 115000 | measured 2026-12-03: empty pool minus the floor the engine declares |
+| resident at first token | 94332 | sweep peak on a pool settled at 123759 |
+| load time | 19.5 s | via llama-swap, weights warm in the page cache |
+| tok/s | unknown | 3 tokens on the sweep's prompt is not a sample |
 | `capabilities.in` | `[text]` | `vision = on` and `vision.faf` installed, no image asked |
 
-The 115000 is the only number in this file taken from a vendor's table instead of
-from a load on this box - the `hipfire-*` rows in §5 are composed too, but out of
-that engine's own load lines, which is an observation of this hardware. Hence the
-six items below, in the order that costs least:
+Nothing in this file is now taken from a vendor's table: 115000 came off a load on
+this box, the `hipfire-*` rows in §5 are composed out of that engine's own load
+lines, which is an observation of this hardware, and the items below are what is
+left, in the order that costs least:
 
-1. **Cold load, once, in a pinned window.** `./run-mem-sweep.sh --run` on
-   `faf-flash-next`. It logs no `host_available_mib` - that field is a gufo and
-   hipfire thing - so this is the llama.cpp method: sample
-   `/run/host/proc/meminfo` (falling back to `/proc/meminfo`, AGENTS.md) every
-   half second and take the trough, on a pool verified empty. Record the load
-   seconds at the same time: `evict_cost: 30` is a guess about what leaving
-   costs, and 65.5 GiB of weights plus a 48.3 GiB table off NVMe is the thing
-   being paid. If the load is minutes, `healthCheckTimeout: 900` needs re-reading
-   too.
+1. **Cold load, once, in a pinned window.** Done 2026-12-03, 13:06:53-13:09:23
+   (130 s): `FLOOR=4000 LOAD_BUDGET=900 ./run-mem-sweep.sh --run
+   faf-flash-next`. The pin was proven on the tailscale, LAN and IPv6 addresses
+   of the box (all refused; localhost 200), the pool was emptied and *settled* at
+   123749 MiB, and 0 rows were voided - no `capacity: model=` line landed in the
+   window. Row: base 123759, trough 29427, **peak 94332**, resid 93931, answered
+   19.5 s via chat. It logs no `host_available_mib`, so the host was the
+   instrument, and the engine's own `MemAvailable 30.5 GiB after loading` agrees
+   with it to 1.4 GiB - the calibration work after that line. The conclusion is
+   AGENTS.md's rule for an engine that adapts: the claim **stays 115000** and the
+   script's `suggested 94500 -20500` is not adopted, because that figure is the
+   resident set at first token and the RAM tier above it is not yet full. Load
+   seconds, the other thing this item existed for: 19.5 s request-to-answer, of
+   which `65.5 GiB of weights loaded in 13.0 s`, with the weights already in the
+   page cache from two probes that morning - a cold NVMe read is unmeasured, so
+   `healthCheckTimeout: 900` stays generous on purpose.
 2. **The co-residency test, which is the one that can lower the claim.** Load a
    small model beside it and watch `MemAvailable` while the second one lands.
    The RAM tier has no cap of its own; it is held only by
@@ -1431,9 +1439,10 @@ six items below, in the order that costs least:
    own comment says freeing only the shortfall let a hog growing 0.5 GiB/s outrun
    a 2 s watch). If `MemAvailable` holds above ~5 GiB while a second model loads,
    then the tier behaves here as it is written to behave and this row can come
-   down to the ~92000 resident part - worth 23000 MiB of pool, which is most of a
-   mid-sized entry. If it does not hold, the composed number stays and this
-   section says so.
+   down toward the 94332 that was resident at first token - worth about 21000 MiB
+   of pool, which is most of a mid-sized entry. If it does not hold, 115000 stays
+   and this section says so.
+
 3. **A first real request, with headroom.** `thinking = on` (file:72) and
    `thinking-cap = 0` (file:73): the cap is in the weights, not the server, so
    the AGENTS.md rule about `max_tokens` applies with no engine-side help - ask
@@ -1441,12 +1450,21 @@ six items below, in the order that costs least:
    returns; whether it carries per-second fields like gufo's, or nothing at all
    like hipfire's, is not known here. `tools` stays unset until a tool call is
    actually proven, and `in` stays `[text]` until an image is answered correctly.
-4. **What it writes.** After the first load, `${faf_cache}` should hold a
-   `prompt-cache/` and `mtp-calib.json` - both were pointed there because the
-   store is mounted ro. One warning is expected every start and is not a fault:
-   `draft2s_pca_r512.bin` (~2.6 MB, the two-stage Act-PCA head sidecar) has no
-   config key and belongs beside `weights.faf`, so on a ro store it is recomputed
-   in ~5 s instead of read.
+   What that request already settled, unasked: at `max_tokens 220` the engine
+   logged `thinking skipped (no room)` and answered with `think 0` - it drops the
+   span rather than returning empty `content` the way `lfm3-1.7b` and the hipfire
+   Qwen tags do (AGENTS.md, "Testing a model"). Headroom is still the advice for
+   an answer worth reading; `49.3 t/s` over 3 tokens is not throughput.
+4. **What it writes.** Done at that load: `${faf_cache}` holds `prompt-cache/`
+   (7 entries, 5.1 GiB, and the engine said `disk: 115 GiB free on the prompt
+   cache's filesystem; the 32 GiB cap fits`, which is item 4's other question
+   answered) and `mtp-calib.json` (1351 B), and the next start logged `loaded
+   cached profile a10a2a8cc6b6` rather than recalibrating - so the `:rw,z` bind
+   works and the cache survives loads and restarts. The expected warning behaved
+   as written, and cheaper than guessed: `Act-PCA basis R=512 computed from 1022
+   hidden states and cached to /models/.../draft2s_pca_r512.bin`, a file which is
+   not in the store afterwards because it is `:ro` - recomputed every start, ~1 s
+   by the log's own timestamps, not the ~5 s expected.
 5. **A bump, whenever the tag moves.** `IMAGE=<tag> ./run-fastasfuck.sh
    --print-config` under the new tag first - the strict parser that makes the
    pre-flight useful also means an option upstream removed is a load error here,
@@ -1462,6 +1480,11 @@ six items below, in the order that costs least:
    wrong. Ask a real image once the entry is up: `in: [text]` is the honest row
    either way until one is answered correctly, but if the parser and the projector
    both work, this entry is withholding a modality it has.
+7. **Transparent huge pages, which the engine volunteers about the host.**
+   `preflight: NOTICE: Transparent Huge Pages is [always]` under heavy
+   concurrency, recommending `madvise`. It is a host-wide sysfs knob, so it moves
+   gufo, hipfire and llama.cpp as much as faf, and nothing here has been measured
+   under either setting - decide it deliberately, not as a rider to a faf window.
 
 One reading left open by the source itself: `serve/memory_plan.hpp` says
 "`low-memory = fail` (the default everywhere)" while the flag table in
@@ -1470,4 +1493,7 @@ sets `adapt` (file:52) either way. `adapt` is what this box wants - short of the
 rule it starts with the RAM caches turned down, each step logged, instead of
 refusing - but the discrepancy is worth a line in the load log's favour next time
 the entry is read: if a start ever logs a refusal naming settings that would fit,
-something has changed the default or the file.
+something has changed the default or the file. That reading closed a little on
+the first load: `low-memory = adapt (file:52)` is what the engine printed, and the
+adapt path announced itself (`low-memory adapt: short of it, the RAM caches are
+turned down`), so the flag table's default is not what mattered here.

@@ -237,7 +237,9 @@ macros:
   # 128: the partition holding ${faf_cache} has ~120 GiB free and the engine
   # will not leave less than 32 GiB free on the cache's filesystem (file:59),
   # so 128 is a cap that can never be reached and 32 is one that means
-  # something. A soft cap either way: nothing is reserved at start. Like
+  # something. A soft cap either way: nothing is reserved at start. Confirmed at
+  # the first load: `disk: 115 GiB free on the prompt cache's filesystem; the
+  # 32 GiB cap fits`. Like
   # ${hipfire_cache}, ${faf_cache} is created by ./run-fastasfuck.sh on the
   # host, not by this command.
   faf_run: >-
@@ -1349,35 +1351,49 @@ models:
       in: [text]
       out: [text]
       context: 262144
-    # COMPOSED, NOT MEASURED - the only claim in this file that is, and the
-    # sweep is owed (§12). It is upstream's own budget (README, "Unified Memory
-    # Architecture") re-totalled for this pool: weights 65.5 + KV 20.4 (4 slots
-    # x 262144, precommitted, so it is committed at start, not per token) +
-    # prompt-cache RAM tier 22.0 + resume points 2.2 + n-gram row cache 1.5 +
-    # scratch 0.4 = 112.0 GiB, with 16.0 left for kernel and OS. 112.0 GiB is
-    # 114688 MiB, rounded up to the next 500 the way run-mem-sweep.sh rounds.
-    # MemTotal here reads 127427 MiB (`/proc/meminfo`, twice; AGENTS.md has
-    # 127386 - 41 MiB apart and no decision turns on it), so with this claim
-    # admitted the OS is left about 12400 MiB rather than the 16384 upstream
-    # designed for - thinner
-    # than they assumed, on a box with SwapTotal 0. That is why the number is
-    # not taken down to the ~92000 MiB that is resident before anything is
-    # cached, even though the difference is the one piece of this engine that
-    # gives memory back instead of having it taken: the RAM tier has no cap of
-    # its own, only prompt-cache-ram-margin-gib = 4 (file:56) and a writer-side
-    # watch that reads /proc/meminfo once a second and frees RAM entries down to
-    # margin + 1 GiB when anything else on the box grows
-    # (serve/prompt_cache.hpp, Options::ram_watch_*). A rootless container gets
-    # the host's /proc/meminfo unmasked here - no cgroup memory limit - so that
-    # watch reads the real pool, which is what makes it a brake at all. A load
-    # that holds a second model beside it while MemAvailable stays above that
-    # margin is the measurement that lets this row drop to the fixed part.
+    # MEASURED 2026-12-03 13:07 - and it is not the resident set. The sweep ran
+    # in a pinned window over a pool verified empty and settled at 123759 MiB:
+    # trough 29427, so peak 94332, resid 93931, request answered 19.5 s after
+    # the container was created, 0 voided (§12 has the window). The engine
+    # agrees with the host to 1.4 GiB - `startup: memory: MemAvailable 30.5 GiB
+    # after loading (GPU buffers 87.3 GiB for 4 slots, n-gram row cache 1.5
+    # GiB)` - which is the calibration work after that line, where gufo's two
+    # instruments sit 15 GiB apart. So 94332 is what is resident when the first
+    # prompt is answered: 87.3 GiB of device-visible buffers (`GPU memory 87.3
+    # GiB in 114 buffer kinds`, `faf data region of 66.34` among them) with all
+    # 1,048,576 tokens of KV inside them, because this engine pre-commits it -
+    # `KV cache: statically pre-committed full capacity ... pure static flat
+    # pre-allocation (zero VMM overcommit)`. Unlike hipfire there is no
+    # per-token KV growth to price. The 48.3 GiB `ngram.table` is not resident
+    # either: the line counts `n-gram row cache 1.5 GiB`, the table is read by
+    # hash. What the claim is, from the same line: it goes on to say what the
+    # engine still wants - `needs the prompt cache's RAM margin 4.0 GiB + one
+    # state at full capacity (262,144 tokens) 4.2 GiB = 8.2 GiB (low-memory
+    # adapt: short of it, the RAM caches are turned down)` - so ~21 GiB of pool
+    # sits above a floor the engine bounds itself at, and the tier grows into it
+    # as prompts accumulate. Empty pool minus that floor is
+    # 123759 - 8397 = 115362 MiB, and 115000 is that, 362 under. An engine that
+    # sizes itself to the pool is priced by what it leaves, not by what it holds
+    # when the first token is out: with no cgroup limit its watch reads the
+    # host's real /proc/meminfo (serve/prompt_cache.hpp, Options::ram_watch_*,
+    # which frees RAM entries down to margin + 1 GiB when anything else grows),
+    # so any claim under that ceiling is a co-tenant invitation this engine
+    # accepts by design, on a box with SwapTotal 0. run-mem-sweep.sh printed
+    # `suggested 94500 -20500 peak` for this row; that figure is NOT the claim.
+    # It is the load-time resident set, and the elastic tier above it is what
+    # 115000 exists to hold.
+    # What would move it: §12's co-residency test - a second model landing while
+    # MemAvailable stays above the 4 GiB margin means the tier gives memory back
+    # as written, and this row can come down toward 94332 plus whatever the tier
+    # then holds.
     # No npu claim: the container gets /dev/dri and /dev/kfd and no
     # /dev/accel/accel0, so it does not compete for the single npu lease.
     capacities: {mem: 115000}
-    # Not 10: leaving costs a cold reload of 65.5 GiB of weights plus a 48.3
-    # GiB n-gram table off NVMe. Not 50: the claim is composed, and the elastic
-    # part of it is the tier above.
+    # Not 10: 19.5 s is what a reload cost with the weights already in the page
+    # cache, but the n-gram table is read by hash as a conversation runs, so a
+    # long one pays more than the load's worth, and nothing here says how much.
+    # Not 50: it is the cheapest reload of the big entries, and the tier is
+    # elastic - it hands memory back rather than being torn from a full pool.
     evict_cost: 30
     # 1048576 tokens across 4 slots (file:14,18): the "1M context" upstream
     # advertises is four conversations of 262144, not one, so 4 is the ceiling

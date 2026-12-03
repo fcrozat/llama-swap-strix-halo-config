@@ -193,6 +193,21 @@ its own lines: weights + `kv_bytes_per_token` x `max_seq` + prefill scratch +
 draft/vision. That is a second method beside the delta, and it is worth saying
 which one a number came from.
 
+A third instrument, for an engine that sizes itself to the pool - and for those
+the sweep's `peak` is a floor, not a bill. faf closes its startup block with its
+own accounting: `memory: MemAvailable 30.5 GiB after loading (GPU buffers 87.3
+GiB for 4 slots, n-gram row cache 1.5 GiB); needs the prompt cache's RAM margin
+4.0 GiB + one state at full capacity (262,144 tokens) 4.2 GiB = 8.2 GiB
+(low-memory adapt: short of it, the RAM caches are turned down)`. Host and engine
+agree there to 1.4 GiB, where gufo's two instruments sit 15 GiB apart. What that
+line prices is the floor, so the row is the empty pool minus the floor - 123759 -
+8397 = 115362 - and not the 94332 the sweep measured, because the RAM caches are
+not yet full when the first prompt is answered. Adopt the peak and the smaller
+claim admits a co-tenant that tier takes back within a minute, from a box with no
+swap. Tell the two shapes apart by the load line: `pure static flat pre-allocation`
+means the whole context's KV is already inside the peak, `commits per token as
+context grows` means it is not.
+
 ## Measuring without other clients in the sample
 
 `:8080` on the wildcard address means the LAN and the tailscale interface share
