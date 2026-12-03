@@ -56,7 +56,9 @@ prober takes the listing only. `tools` stays unset on all of them: no tool call
 is proven on this box, and the rule above applies - a claim is a client sending
 requests that fail.
 
-Health is `/health` (swap) and `/ready` (a loaded engine). `/api/version` gives
+Health is `/health` (swap) and `/ready` (a loaded engine) - except fastasfuck,
+which has no `/ready` and is checked on `/health` by its own `checkEndpoint`.
+`/api/version` gives
 the build actually running - `version`, `commit`, `build_date` - which is how a
 package upgrade is confirmed. `/v1/models/{id}` is not implemented - it 404s for
 good ids too, so never treat it as a health check. Neither is `/api/models` nor
@@ -116,6 +118,11 @@ the top two claims cannot coexist with much of anything. Nothing cushions an
 overshoot either: `SwapTotal: 0` on this box, so a claim that under-states its
 model does not degrade it slowly, it hands the OOM killer the choice of victim.
 ds41 resident leaves 1021 MiB of MemAvailable, and that is the whole margin.
+The one exception to "nothing cushions an overshoot" is fastasfuck's prompt-cache
+RAM tier, which watches `/proc/meminfo` every second and gives RAM back when
+anything else grows - a brake, not a cushion: it holds MemAvailable at its own 4
+GiB margin and it cannot give back what a load has already taken.
+
 Why a model vanished is one grep, and it is also the check on the measurement
 below: `journalctl --user -u llama-swap | grep 'capacity: model='` prints
 `capacity: model=gufo-flash-next evict=[loom-inkling] pools=map[mem:118000 ...]`
@@ -347,6 +354,37 @@ host: `7.3.5-1-default`), then planned `rows=20 families=none plan=[gpu 0..20]
 predicted=+0.0%`. It claims `/dev/accel/accel0` whatever it decides, so `npu: 1`
 holds either way.
 
+fastasfuck (`faf_pod` / `faf_run`, `ghcr.io/cheblan/fastasfuck`, tag in
+`faf_image`) serves the `.faf` format and needs no module, no install and no
+`ext update`: what it needs is a model directory holding `weights.faf`,
+`ngram.table`, `tokenizer.json` and `generation_config.json`, because the image
+ships no weights and its own `/opt/fastasfuck/fastasfuck-server.conf` - identical
+to the repo's `deploy/fastasfuck-server.conf` - names them flat at `/models/`,
+which is why `faf_run` restates that config and overrides eight settings. Two of
+its properties matter beyond its own entry:
+
+- `--print-config` is a free pre-flight. `run()` applies the file and the flags
+  and prints every effective setting with its source (`# flag`, `# file:52`,
+  `# default`) before any preflight check, any device, any byte of weights, and
+  the parser is strict in the same pass: an unknown `--option`, the same flag
+  twice, a relative path, a second `--config` are each fatal. Use it before
+  spending a measurement window, and after any tag bump.
+- Its prompt-cache RAM tier has no cap of its own. It is held only by
+  `prompt-cache-ram-margin-gib` and a writer-side watch that reads
+  `/proc/meminfo` once a second and frees RAM entries down to margin + 1 GiB when
+  anything else on the box grows (`serve/prompt_cache.hpp`, `Options::ram_watch_*`).
+  It is the only memory on this machine that yields instead of being taken, which
+  is what `TODO.md` §12 has to demonstrate before `faf-flash-next`'s claim can
+  come down from the composed 115000 to the ~92000 resident before anything is
+  cached.
+- It has no `/ready`. The route strings in the shipped binary
+  (`/opt/fastasfuck/bin/fastasfuck_server`, `grep -a -o -E '/(health|ready|v1)'`)
+  are `/health`, `/v1/models`, `/v1/chat/completions`, `/v1/completions` and
+  `/v1/responses`, so the entry sets `checkEndpoint: /health` where every other
+  entry here leans on `/ready`. Wrong here and llama-swap waits out
+  `healthCheckTimeout` on a model that loaded - read this line before
+  `TODO.md` §12's first window, not after.
+
 ## Testing a model
 
 Request it through llama-swap so the swap is exercised too, and take throughput
@@ -359,6 +397,10 @@ pool: `hipfire list` (does the store read, which tag is each file) and
 `hipfire fit <tag>` (installed, size, whether it fits, which route) take well
 under a minute and load nothing - with 8.7 GiB free, `fit` on flash-next said
 "installed, 116.7 GiB" and "DOES NOT FIT", which was the whole answer.
+fastasfuck's equivalent is `./run-fastasfuck.sh --print-config`: the whole
+effective config, with the source of every value, and no device or weight
+touched.
+
 Give thinking models headroom — `max_tokens` near 1000 or more, and past that
 for a 1.7B, which thinks longer than a bigger model to get the same answer.
 Asked for 220, Inkling spent 218 of them on reasoning and returned empty
@@ -397,6 +439,22 @@ converging, trading an empty reply for a wrong one. A client cannot cap its own
 span either: `thinking.budget`, `.budget_tokens` and `.max_tokens` are each
 accepted and silently ignored, which is worse than the 400 that the enum
 fields get elsewhere.
+
+fastasfuck is the opposite posture on the same switches - read from its source
+(`serve/openai.cpp` at the 1.4.1 tag), not yet asked of it here. Four spellings
+of a thinking budget are read (`max_thinking_tokens`, `reasoning.max_tokens`,
+`thinking.budget_tokens`, `chat_template_kwargs.thinking_budget`) and two that
+disagree are a 400 naming both, not a silent pass. Top-level `thinking_budget` is
+not one of them, and nothing rejects an unknown key at the top level, so it is
+silently ignored - the one spelling on this engine that behaves the way the LFM3
+module does. On/off answers to `chat_template_kwargs.enable_thinking`, top-level
+`enable_thinking`, `thinking.type` (only `enabled` / `disabled`) and
+`reasoning_effort: "none"` - `chat_template_kwargs.reasoning_effort` goes through
+the same effort parser - and again two that disagree are refused. An
+unrecognised `chat_template_kwargs` key is a 400 listing the three it supports. And its chat template is not a file: the
+checkpoint's `chat_template.jinja` is reproduced in C++ (`serve/chat_template.hpp`,
+"byte-identical to transformers' `apply_chat_template`"), so the `.jinja` sitting
+in the model directory is not read at runtime.
 
 Capability fields lie. The inkling2 README says `/v1/models` advertises
 `input_modalities: [text, image]` once a projector is loaded; on gufo 0.35.0 no

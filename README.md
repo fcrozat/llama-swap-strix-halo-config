@@ -6,9 +6,10 @@ llama-swap routing config plus container launchers for one AMD Strix Halo box
 itself, rootless as uid 1000, each published on `127.0.0.1` so nothing bypasses
 it.
 
-Three engines, each with its own flag set and mount list: llama.cpp via the
-`run` macros, gufo via `gufo_run` / `gufo_ds41_run`, and hipfire via
-`hipfire_run`. 16 models route across them.
+Four engines, each with its own flag set and mount list: llama.cpp via the
+`run` macros, gufo via `gufo_run` / `gufo_ds41_run`, hipfire via `hipfire_run`,
+and fastasfuck (the `.faf` weight format) via `faf_run`. 26 models route across
+them.
 
 ## Files
 
@@ -18,7 +19,7 @@ Three engines, each with its own flag set and mount list: llama.cpp via the
 | `capacity-ttl.yaml` | every model entry, macro and capacity pool |
 | `run-llama-swap.sh` | what the systemd unit runs |
 | `llama-swap.service` | user unit, symlinked into `~/.config/systemd/user/` |
-| `run-gufo.sh`, `run-hipfire.sh`, `run-kyojin.sh`, `run-strix-llama.sh` | one per engine; each documents itself in its header |
+| `run-gufo.sh`, `run-hipfire.sh`, `run-fastasfuck.sh`, `run-kyojin.sh`, `run-strix-llama.sh` | one per engine; each documents itself in its header |
 | `run-mem-sweep.sh` | measures what an entry costs and prints the capacity to write; dry run by default |
 | `AGENTS.md` | orientation for an agent working in this tree |
 | `TODO.md` | open items, the decisions that closed the earlier ones, and the measurements underneath both |
@@ -31,12 +32,12 @@ llama-swap is a distro package, not a file in this tree.
 
 `home: ${env.HOME}` is the only account-dependent value and it reads the process
 environment, so there is nothing to edit for a different user - `${dir}`
-(`/var/lib/models/llama`) and `/var/cache/gufo` are the paths that stay
-host-specific. From inside a distrobox the package is not at `/usr/bin` but the
+(`/var/lib/models/llama`), `/var/cache/gufo` and `${faf_cache}`
+(`~/fastasfuck-cache`) are the paths that stay host-specific. From inside a distrobox the package is not at `/usr/bin` but the
 host's copy is, so name it: `/run/host/usr/bin/llama-swap`.
 
 ```sh
-llama-swap -config config.yaml -validate            # 16 models, or it refuses
+llama-swap -config config.yaml -validate            # 26 models, or it refuses
 systemctl --user daemon-reload && systemctl --user restart llama-swap
 curl -s localhost:8080/logs                         # wait for Health check passed
 ```
@@ -45,6 +46,15 @@ hipfire runs upstream's own image - `ghcr.io/warpfront/hipfire`, release tag
 pinned in `hipfire_image`, kernel packs for gfx1151 baked in - so `podman pull`
 is the whole install step, and `./run-hipfire.sh --list` prints the tags that
 image knows.
+
+fastasfuck runs upstream's image too - `ghcr.io/cheblan/fastasfuck`, tag pinned
+in `faf_image` - but it ships no weights: they come from Hugging Face into
+`${dir}/<model>/` (`weights.faf`, `ngram.table`, `tokenizer.json`,
+`generation_config.json`), and `faf_run` names them, because the config the
+image serves has flat `/models/<file>` keys. Before any load, and at no cost,
+`./run-fastasfuck.sh --print-config` prints every effective setting with where
+it came from (`# flag`, `# file:52`, `# default`) - the parser is strict in that
+same pass, so that one run is the whole argument-level check for a new tag.
 
 Most gufo archs are in the engine itself - `gufo --version` prints a `Built
 extensions` list, and Inkling 2 is on it, so that entry needs no install. One

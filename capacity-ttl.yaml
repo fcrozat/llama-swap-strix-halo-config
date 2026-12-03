@@ -191,6 +191,64 @@ macros:
     ${hipfire_dir}:/home/hipfire/.hipfire/models:ro,z --volume
     ${hipfire_cache}:/var/cache/hipfire:z --publish 127.0.0.1:${PORT}:11435
     ${hipfire_image}
+  # --- fastasfuck (.faf) -----------------------------------------------------
+  # The third engine: the .faf weight format, from upstream's own image
+  # (github.com/Cheblan/fastasfuck, deploy/container/Containerfile). Its tags
+  # carry no `v` prefix and none ever did: ghcr's tags/list is twelve - 1.0.0
+  # through 1.4.1 plus `latest` - and upstream's own git tags are the same
+  # eleven without `latest`. A `v`-prefixed guess is therefore not merely
+  # unlisted: pulling :v0.6.1 answers `manifest unknown`. A tag does not
+  # re-pull itself, so a bump is edit + podman pull + the announced restart, as
+  # elsewhere. 0.93 GB, built 2026-12-02 for 1.4.1.
+  faf_image: ghcr.io/cheblan/fastasfuck:1.4.1
+  # What the server writes, which is why this exists: the disk prompt cache and
+  # the calibrated MTP profile. Both default into the model directory and ${dir}
+  # is mounted ro, so both are pointed here instead. The Act-PCA sidecar
+  # (draft2s_pca_r512.bin, ~2.6 MB) has no flag and belongs beside weights.faf,
+  # so on a ro store both two-stage heads log one warning and recompute it in
+  # ~5 s at every start - expected here, not a fault.
+  faf_cache: ${home}/fastasfuck-cache
+  faf_model: ThinkingCap-Qwen3.8-Flash-Next-faf
+  # The store mounts ro like ${gufo_pod}'s, the cache rw,z like the other
+  # engines' (AGENTS.md: the store is shared, so a private :Z label on it costs
+  # every later container a Permission denied before a model is even chosen).
+  # No /dev/accel/accel0: this engine has no NPU path, so it neither needs nor
+  # blocks the single npu lease hipfire holds.
+  faf_pod: >-
+    podman run --rm --replace --name ls-${MODEL_ID} --device /dev/dri
+    --device /dev/kfd --group-add keep-groups --security-opt seccomp=unconfined
+    --ulimit memlock=-1:-1 --userns keep-id:uid=1000,gid=1000 --volume
+    ${dir}:/models:ro --volume ${faf_cache}:/faf_cache:rw,z --publish
+    127.0.0.1:${PORT}:5300
+  # Upstream's image ships no model files ("Weights are not included in the
+  # image - mount your model directory at /models") and its CMD is `--config
+  # /opt/fastasfuck/fastasfuck-server.conf`, whose file keys are flat
+  # /models/<file> while ${dir} holds one directory per model. So the config is
+  # restated and eight settings overridden; precedence is built-in default <
+  # config file < flag, and flags win wherever they sit
+  # (serve/server_config.cpp::load), so everything else upstream serves stands -
+  # the faf-flash-next entry says what that is. ${PORT} is llama-swap's; the
+  # container listens on 5300, the served config's port, which is what
+  # --publish forwards to. `--model-id` is set because the served config's is
+  # qwen3.8-flash-next, the string gufo-flash-next answers as too, and two
+  # servers on one box calling themselves that is how a probe of :100xx stops
+  # identifying what answered. `model-aliases` stays off, so the collision is
+  # not re-created at the engine. `--prompt-cache-gib 32` against the file's
+  # 128: the partition holding ${faf_cache} has ~120 GiB free and the engine
+  # will not leave less than 32 GiB free on the cache's filesystem (file:59),
+  # so 128 is a cap that can never be reached and 32 is one that means
+  # something. A soft cap either way: nothing is reserved at start. Like
+  # ${hipfire_cache}, ${faf_cache} is created by ./run-fastasfuck.sh on the
+  # host, not by this command.
+  faf_run: >-
+    ${faf_pod} ${faf_image} --config
+    /opt/fastasfuck/fastasfuck-server.conf --weights
+    /models/${faf_model}/weights.faf --ngram /models/${faf_model}/ngram.table
+    --tokenizer /models/${faf_model}/tokenizer.json --generation-config
+    /models/${faf_model}/generation_config.json --model-id ${faf_model}
+    --prompt-cache-dir /faf_cache/prompt-cache --prompt-cache-gib 32
+    --mtp-calib-cache-file /faf_cache/mtp-calib.json
+
 routing:
   router:
     use: capacity
@@ -1257,3 +1315,72 @@ models:
     capacities: {mem: 28000}
     evict_cost: 30
     concurrencyLimit: 4
+
+  # fastasfuck: the .faf format, and the third engine to hold a Flash Next.
+  # What serves is upstream's config, unchanged - /opt/fastasfuck/
+  # fastasfuck-server.conf in the image is byte-identical to the repo's
+  # deploy/fastasfuck-server.conf (diffed against the pulled 1.4.1), which is 4
+  # slots of 262144 with the KV precommitted, chunk 4096, MTP drafting on, the
+  # prompt cache on, and thinking on with no cap. ${faf_run} overrides eight
+  # settings and no more; run-fastasfuck.sh documents which and why.
+  # Proven at the argument level, and nowhere else yet: `--print-config` prints
+  # every effective setting with where it came from (`# flag`, `# file:52`,
+  # `# default`) before any preflight, any device, any byte of weights, and the
+  # parser is strict in that same pass - an unknown --option, a repeated flag,
+  # a relative path, a second --config are each fatal. 1.4.1 accepted the whole
+  # set that way. No load has happened on this box: TODO.md §12.
+  faf-flash-next:
+    name: ThinkingCap Qwen3.8 Flash Next .faf q4/q6 (fastasfuck)
+    useModelName: ThinkingCap-Qwen3.8-Flash-Next-faf
+    # The HuggingFace repo id is what a reader holding the release card will
+    # send; the id llama-swap routes on is the box's own engine-prefixed one.
+    aliases: ["ThinkingCap-Qwen3.8-Flash-Next-faf"]
+    cmd: ${faf_run}
+    cmdStop: podman stop ls-faf-flash-next
+    proxy: http://localhost:${PORT}
+    # This engine has no /ready - the routes are /health and /cache
+    # (serve/server_core.cpp).
+    checkEndpoint: /health
+    # in: [text] although the served config says vision = on (file:75) and the
+    # 857 MiB vision.faf is installed: AGENTS.md - a capability claim is a
+    # client sending requests that fail, and no image request has been made to
+    # this engine. tools stays unset for the same reason.
+    capabilities:
+      in: [text]
+      out: [text]
+      context: 262144
+    # COMPOSED, NOT MEASURED - the only claim in this file that is, and the
+    # sweep is owed (§12). It is upstream's own budget (README, "Unified Memory
+    # Architecture") re-totalled for this pool: weights 65.5 + KV 20.4 (4 slots
+    # x 262144, precommitted, so it is committed at start, not per token) +
+    # prompt-cache RAM tier 22.0 + resume points 2.2 + n-gram row cache 1.5 +
+    # scratch 0.4 = 112.0 GiB, with 16.0 left for kernel and OS. 112.0 GiB is
+    # 114688 MiB, rounded up to the next 500 the way run-mem-sweep.sh rounds.
+    # MemTotal here reads 127427 MiB (`/proc/meminfo`, twice; AGENTS.md has
+    # 127386 - 41 MiB apart and no decision turns on it), so with this claim
+    # admitted the OS is left about 12400 MiB rather than the 16384 upstream
+    # designed for - thinner
+    # than they assumed, on a box with SwapTotal 0. That is why the number is
+    # not taken down to the ~92000 MiB that is resident before anything is
+    # cached, even though the difference is the one piece of this engine that
+    # gives memory back instead of having it taken: the RAM tier has no cap of
+    # its own, only prompt-cache-ram-margin-gib = 4 (file:56) and a writer-side
+    # watch that reads /proc/meminfo once a second and frees RAM entries down to
+    # margin + 1 GiB when anything else on the box grows
+    # (serve/prompt_cache.hpp, Options::ram_watch_*). A rootless container gets
+    # the host's /proc/meminfo unmasked here - no cgroup memory limit - so that
+    # watch reads the real pool, which is what makes it a brake at all. A load
+    # that holds a second model beside it while MemAvailable stays above that
+    # margin is the measurement that lets this row drop to the fixed part.
+    # No npu claim: the container gets /dev/dri and /dev/kfd and no
+    # /dev/accel/accel0, so it does not compete for the single npu lease.
+    capacities: {mem: 115000}
+    # Not 10: leaving costs a cold reload of 65.5 GiB of weights plus a 48.3
+    # GiB n-gram table off NVMe. Not 50: the claim is composed, and the elastic
+    # part of it is the tier above.
+    evict_cost: 30
+    # 1048576 tokens across 4 slots (file:14,18): the "1M context" upstream
+    # advertises is four conversations of 262144, not one, so 4 is the ceiling
+    # the engine enforces by memory as well as the one written here.
+    concurrencyLimit: 4
+

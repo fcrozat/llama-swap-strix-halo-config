@@ -1368,3 +1368,103 @@ Still open, in the order that costs least first:
   not a measured limit.
 - Whether the two variants keep Base's `language` trap (full name, `en`
   answers 500). Same engine, so assumed until asked.
+
+## 12. fastasfuck is on the box: one composed claim and six things to prove
+
+Added 2026-12-03: `${faf_pod}` / `${faf_run}` / `${faf_image}` / `${faf_model}`
+in the macros, one entry `faf-flash-next`, and `./run-fastasfuck.sh`.
+`-validate` reads 26 models where it read 25. **Not applied** - no restart has
+been taken, so nothing running knows the id yet - and no load has happened
+either, which is what this section is for.
+
+The model is `Cheblan/ThinkingCap-Qwen3.8-Flash-Next-faf` (a thinking-cap
+fine-tune of Flash Next in the `.faf` format, not the GGUF the other two Flash
+Next entries serve). Weights are in `${dir}/ThinkingCap-Qwen3.8-Flash-Next-faf/`
+and match the release card byte for byte: `weights.faf` 70337409024, `ngram.table`
+51840252928, `vision.faf` 898331648. `inspect_weights.txt` alongside them says
+`faf v4`, arch `qwen4exp`, `complete yes`, `mtp yes`, `prebuilt_fingerprint
+1c74e30ce7e5a942` - the fingerprint the engine validates the table against, so a
+truncated download is refused instead of served as if it were whole. Store and
+`${faf_cache}` share `/dev/nvme0n1p6`, 119 GiB free after these files.
+
+**What is proven and what is not.** Proven without a load, because the engine
+offers a free pre-flight: `--print-config` applies the config and the flags and
+prints every setting with its source before touching a device or a weight, and
+the parser is strict in the same pass, so 1.4.1 accepting this argument set is
+the whole argument-level check. Also proven by `diff`: the image's
+`/opt/fastasfuck/fastasfuck-server.conf` is byte-identical to the repo's
+`deploy/fastasfuck-server.conf`, so what this file's comment says upstream serves
+is what upstream serves. Not proven: that it starts here, what it costs, how fast
+it is, what it can do.
+
+| | value | source |
+|---|---|---|
+| `capacities.mem` | 115000 | upstream's README budget table, re-totalled and rounded up |
+| resident before any prompt is cached | ~92000 | the same table minus the 22.0 GiB RAM tier |
+| load time | unknown | never loaded here |
+| tok/s | unknown | never asked here |
+| `capabilities.in` | `[text]` | `vision = on` and `vision.faf` installed, no image asked |
+
+The 115000 is the only number in this file taken from a vendor's table instead of
+from a load on this box - the `hipfire-*` rows in §5 are composed too, but out of
+that engine's own load lines, which is an observation of this hardware. Hence the
+six items below, in the order that costs least:
+
+1. **Cold load, once, in a pinned window.** `./run-mem-sweep.sh --run` on
+   `faf-flash-next`. It logs no `host_available_mib` - that field is a gufo and
+   hipfire thing - so this is the llama.cpp method: sample
+   `/run/host/proc/meminfo` (falling back to `/proc/meminfo`, AGENTS.md) every
+   half second and take the trough, on a pool verified empty. Record the load
+   seconds at the same time: `evict_cost: 30` is a guess about what leaving
+   costs, and 65.5 GiB of weights plus a 48.3 GiB table off NVMe is the thing
+   being paid. If the load is minutes, `healthCheckTimeout: 900` needs re-reading
+   too.
+2. **The co-residency test, which is the one that can lower the claim.** Load a
+   small model beside it and watch `MemAvailable` while the second one lands.
+   The RAM tier has no cap of its own; it is held only by
+   `prompt-cache-ram-margin-gib = 4` and a writer-side watch that reads
+   `/proc/meminfo` once a second and frees entries down to margin + 1 GiB when
+   anything else grows (`serve/prompt_cache.hpp`, `Options::ram_watch_*`, whose
+   own comment says freeing only the shortfall let a hog growing 0.5 GiB/s outrun
+   a 2 s watch). If `MemAvailable` holds above ~5 GiB while a second model loads,
+   then the tier behaves here as it is written to behave and this row can come
+   down to the ~92000 resident part - worth 23000 MiB of pool, which is most of a
+   mid-sized entry. If it does not hold, the composed number stays and this
+   section says so.
+3. **A first real request, with headroom.** `thinking = on` (file:72) and
+   `thinking-cap = 0` (file:73): the cap is in the weights, not the server, so
+   the AGENTS.md rule about `max_tokens` applies with no engine-side help - ask
+   for 2000 first, not 200. Take throughput from whatever `usage` the engine
+   returns; whether it carries per-second fields like gufo's, or nothing at all
+   like hipfire's, is not known here. `tools` stays unset until a tool call is
+   actually proven, and `in` stays `[text]` until an image is answered correctly.
+4. **What it writes.** After the first load, `${faf_cache}` should hold a
+   `prompt-cache/` and `mtp-calib.json` - both were pointed there because the
+   store is mounted ro. One warning is expected every start and is not a fault:
+   `draft2s_pca_r512.bin` (~2.6 MB, the two-stage Act-PCA head sidecar) has no
+   config key and belongs beside `weights.faf`, so on a ro store it is recomputed
+   in ~5 s instead of read.
+5. **A bump, whenever the tag moves.** `IMAGE=<tag> ./run-fastasfuck.sh
+   --print-config` under the new tag first - the strict parser that makes the
+   pre-flight useful also means an option upstream removed is a load error here,
+   and that error arrives at `load_started` with a client waiting, not at
+   `-validate`.
+6. **An image, which the source contradicts itself about.** The served config sets
+   `vision = on` (file:75, and `on` is the flag table's default too) with
+   `vision-preprocess-limit = 2`, and the request parser takes an `image_url` or
+   `image` part whenever vision is enabled - `serve/openai.cpp` answers a 400
+   naming it "text only; no vision" only when it is not. Yet `serve/chat_template.hpp`
+   says in its own header that image parts are refused because "vision is cut from
+   v1", and the 898 MB `vision.faf` is installed regardless. One of those two is
+   wrong. Ask a real image once the entry is up: `in: [text]` is the honest row
+   either way until one is answered correctly, but if the parser and the projector
+   both work, this entry is withholding a modality it has.
+
+One reading left open by the source itself: `serve/memory_plan.hpp` says
+"`low-memory = fail` (the default everywhere)" while the flag table in
+`serve/server_config.cpp` gives `"adapt"` as the default, and the served config
+sets `adapt` (file:52) either way. `adapt` is what this box wants - short of the
+rule it starts with the RAM caches turned down, each step logged, instead of
+refusing - but the discrepancy is worth a line in the load log's favour next time
+the entry is read: if a start ever logs a refusal naming settings that would fit,
+something has changed the default or the file.
