@@ -1734,12 +1734,41 @@ about which load was which.
 ## 14. 0.40.0 left two modules unbuilt, so six entries are parked
 
 `gufo ext list` on 0.40.0 (extension API 0.3.67) says of both `deepseek41flash`
-and `lfm3` that no reviewed release supports linux at that API level. Not
-`needs update` - so `ext update` has nothing to build and there is nothing local
-to rebuild, because the runner source arrives inside the module and a first
-build would be building it blind. `gufo serve llm --help` names no `deepseek41*`
-and no `lfm3*` arch either, so those archs are genuinely outside the binary
-(§8 is the same failure with a module that *was* buildable).
+and `lfm3` that no reviewed release supports linux at that API level. `gufo
+serve llm --help` names no `deepseek41*` and no `lfm3*` arch either, so those
+archs are genuinely outside the binary (§8 is the same failure with a module
+that *was* buildable).
+
+**That first sentence was wrong, and the difference matters.** Checked again at
+19:25 the same evening: `ext list` now calls both `[installed, needs update]`,
+which is a different state with a different meaning - a reviewed release exists
+and `ext update` will try to build it. So `ext update` was run, and both modules
+were attempted. Both fail to compile:
+
+    deepseek41flash  source/vision/encoder.hip:4  'openssl/evp.h' file not found
+    lfm3             source/weights.cpp:39        'QuantizedBlockElements' is not a
+                             member of 'gufo::quant'; did you mean
+                             'gufo::core::QuantizedBlockElements'?
+
+The `lfm3` one is the namespace move §8 predicted - `gufo::quant::{QuantizedBlockElements,
+EncodedSizeBytes}` now live in `gufo::core::` - and it lands in four targets
+(`lfm3`, `lfm3_audio`, `lfm3_hip`, `lfm3_vl`). The `deepseek41flash` one is the
+runtime image shipping no openssl headers. Neither is a missing release; both
+are source that has not caught up with 0.40.0, which makes them mechanical fixes
+upstream rather than something to wait for.
+
+One operational trap worth writing down: **`ext update` aborts at the first
+failing module and never reaches the second.** A 2368-line log mentioned `lfm3`
+zero times - the update died on `deepseek41flash` and stopped. The only way to
+learn `lfm3`'s state was `ext install lfm3` on its own. So "ran `ext update`, it
+failed" tells you about one module, not both.
+
+The store came through both failed installs intact: the two 2026-12-01 `.so`
+files are untouched (39070080 and 38432208 bytes, distinct files under an
+identical hash-named path), and `installed.json` still pins 0.5.1 and 0.7.0. A
+failed build does not cost the rollback path - though note both modules write to
+the *same* filename under different directories, so a naive
+`cp -a .../*/modules` backup silently overwrites one with the other.
 
 Parked in place, as comments: `gufo-ds41`, `lfm3-1.7b`, `lfm3-vl-2b`,
 `lfm3-audio-asr`, `lfm3-audio-tts`, `d1-omni-2b`. 26 -> 20 served entries; the
@@ -1771,6 +1800,12 @@ lists 21 entries and 27 ids (21 plus exactly the six aliases), and the six
 parked names are 0 hits. No `groups:` or `matrix:` referenced any of them.
 
 Re-enabling is: uncomment, `llama-swap -validate -config capacity-ttl.yaml`
-prints 27 again, announced restart. The weights stay on disk meanwhile - three
+prints 27 again, announced restart. Verified at 19:46 rather than assumed -
+uncommenting the six in a scratch copy yields `config is valid: 27 model(s)`,
+the 21 that serve plus exactly those six. That check had to be redone once:
+`gufo-ds41` and `lfm3-1.7b` were **deleted** by the parking commit rather than
+commented, so two of the six were not there to uncomment and two references
+pointed at an entry the file did not contain. They are restored as comments,
+byte-identical to what was removed (`f144015`). The weights stay on disk meanwhile - three
 converts of DeepSeek-V4-Flash and the LFM2.5/LFM3 audio weights - because a
 later runner is then a config edit away rather than another re-download.
