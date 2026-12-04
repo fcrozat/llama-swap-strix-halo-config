@@ -33,7 +33,7 @@ globalConcurrencyLimit: 8
 hooks:
   on_startup:
     preload:
-      - gufo-flash-next
+      - gufo-qwen4-35b-a3b
 
 macros:
   # The account that runs llama-swap, from the process environment: ${env.VAR}
