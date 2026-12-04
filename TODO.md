@@ -1497,6 +1497,107 @@ something has changed the default or the file. That reading closed a little on
 the first load: `low-memory = adapt (file:52)` is what the engine printed, and the
 adapt path announced itself (`low-memory adapt: short of it, the RAM caches are
 turned down`), so the flag table's default is not what mattered here.
+
+## 13. Qwen4 35B A3B: installed, measured at load, and the claim stays up
+
+Added 2026-12-04 on gufo 0.40.0 (37f2000, extension API 0.3.67). Entry
+`gufo-qwen4-35b-a3b`, alias `Qwen4-35B-A3B`, installed id `qwen4-35b-a3b-q4`:
+37.14 GB decimal as
+`UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-0000{1,2}-of-00002.gguf`
+plus `mmproj-BF16.gguf` (902822144 bytes). Built-in arch - no module, so no
+`ext update` step and nothing that can go stale under it. `--model` takes the
+installed id, not `gguf:qwen4exp`: that key is shared across the store and
+resolves by probing, so naming the directory is the only way to bind the entry
+to these bytes.
+
+### The download wedges on its own last chunks
+
+`gufo model install` took 1h50m of the 37.14 GB at 6-11 MB/s and then sat at
+`37.04 GB / 37.14 GB 0m17s left` for 17 minutes with the number not moving. What
+made it readable rather than mysterious:
+
+* `.part` size means nothing here. The file is preallocated and the 16
+  connections `pwrite` into holes, so a straggler advances the mtime without
+  advancing the size. `ls` said 37.14 GB on disk while 192 MiB of it was holes.
+* the real ledger is `downloads/<sha>.progress`, JSON of
+  `{size, chunk: 67108864, done: [chunk indices]}`. It read `171/172`
+  (missing 129) and `12/14` (missing 1, 11) - three chunks, 192 MiB.
+* the sockets were dead, not slow: three `:443` connections at `tx_queue 0`,
+  `retrnsmt 0`, byte-identical across 20 s. gufo waits on them with no read
+  timeout, so the install waits forever and keeps printing an ETA.
+
+`podman rm -f` the installer and run `install` again: it resumes, because that
+ledger is the resume state and not a cache - `install --help` has no
+`--no-resume` for exactly that reason. It said so: `Resuming ...-00002-of-00002
+.gguf`, `Resuming mmproj-BF16.gguf`, `Downloading 201.3 MB over 16 connections`,
+and `Installed qwen4-35b-a3b-q4`. Then `gufo model verify qwen4-35b-a3b-q4` ->
+`ok`, which is the SHA-256 over every byte and the only cheap proof of the whole
+file, so the window is gated behind it.
+
+### What the window measured, and why it is not the claim
+
+17:27:06 - 17:29:43, 136 s, one entry, 0 voided. Pin proved (three non-loopback
+addresses refused while `localhost:8080/health` answered 200), pool emptied and
+settled at 124056 MiB free.
+
+    base 124024  trough 82138  peak 41886  resid 41629  eng 41806  dev 40358
+
+The three instruments agree inside 1.5 GiB - the first gufo load on this box
+where the host figure and `gpu_device_used_mib` do not disagree by 15 GiB - so
+the sweep suggested 42000 and it was refused. It is a load peak, and this entry
+does not hold still after load:
+
+* `--cache-ram-bytes` is a *retained* budget. Its own help: default
+  `0 = auto: half of free RAM, at most 32 GiB`. An engine that sizes its cache
+  against free RAM grows into it after the peak sample, which is the faf lesson
+  (AGENTS.md): adopt the peak and the smaller claim admits a co-tenant that the
+  tier takes back within a minute, on a box with `SwapTotal: 0`. The explicit
+  8192 in the entry is what bounds that; it does not make it resident at t0.
+* KV for `--sessions 4` at `--context 131072` was not resident either. Weights
+  are 35390 MiB, so the whole probe left 6496 for context state and overhead -
+  one short session, not four full ones.
+
+So the row stays the composed 60000 and the measurement is written beside it as
+a floor. Three things would let it come down, in order of what they cost:
+
+1. fill the RAM cache: drive long prompts at one session until `MemAvailable`
+   stops moving, re-read the resident set. Priced in tokens, not windows.
+2. four sessions at full context, then the resident set. Needs a window.
+3. the AGENTS.md settle test - a second model loaded alongside with
+   `/proc/meminfo` watched the whole way - which would settle the device-versus-
+   host question for every gufo row, not just this one.
+
+Until then the honest reading is: 41886 measured, 60000 claimed, and the gap is
+cache and context that the entry is allowed to take.
+
+### The thinking posture answered, so no `--think off` here
+
+The sweep drives `Reply with exactly: sweep` at `DECODE_TOKENS=1500` against the
+shipped flags (`--reasoning-effort xhigh --preserve-thinking on`) and the row
+came back `26.9s via chat ok` with no `EMPTY-REPLY` tag - content, not a spent
+budget. `lfm3-1.7b` needed `--think off` for the same question (§9); this entry
+does not, so none was added and the model keeps its reasoning.
+
+`run-mem-sweep.sh` changed for this: the probe records finish reason, content
+length and reasoning length, and a chat row that returned nothing is tagged
+`EMPTY-REPLY(finish=..., reasoning=Nc)` instead of reading `ok`. The memory
+figure is unaffected either way - thinking does not move a gufo resident set -
+which is why the tag is a note and not a void. `DRIVE_EXTRA_JSON` merges one
+field into the probe body for engines that need a switch to answer at all.
+
+### Still open on this entry
+
+* **Modality.** `mmproj-BF16.gguf` is on disk and the entry does not pass
+  `--mmproj`, so `capabilities.in` says `[text]` and vision is off. Turning it
+  on is the flag plus `in: [text, image]` - and the rule from AGENTS.md stands:
+  a modality is proven by a real image request that answers, not by a field.
+* **Throughput.** 26.9 s includes the container start and the load, so it is not
+  a tok/s figure. Read gufo's `completion_tokens_per_second` off a warm second
+  request when the entry is next loaded.
+* `evict_cost: 30` is a placeholder inherited from inkling with no traffic
+  history behind it (§2 is that count).
+* `tools` unset, as everywhere on this box.
+
 ## 14. 0.40.0 left two modules unbuilt, so six entries are parked
 
 `gufo ext list` on 0.40.0 (extension API 0.3.67) says of both `deepseek41flash`

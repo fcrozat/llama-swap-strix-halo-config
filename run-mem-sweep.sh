@@ -55,6 +55,19 @@
 #     entry that wants 122002 of a 124000 pool cannot turn the box into swap.
 #     It is the only abort path either instrument has. Default 1000, 0 disables.
 #
+#   DECODE_TOKENS=24 ./run-mem-sweep.sh --run some-thinking-model
+#     The probe asks for this many tokens (default 24). On a model that reasons,
+#     max_tokens covers the thinking span, so 24 buys silence: content "",
+#     finish_reason length. The row still measures memory correctly, so it is not
+#     marked VOID - it is tagged EMPTY-REPLY with the finish reason and how many
+#     characters of reasoning it spent, which is the evidence that the shipped
+#     posture truncates. Raise the budget, or pass the switch that turns thinking
+#     off, per the engine's own rules (AGENTS.md "Testing a model").
+#   DRIVE_EXTRA_JSON='{"thinking":{"type":"disabled"}}' ./run-mem-sweep.sh --run x
+#     Object merged into the probe request body. The probe prompt is fixed (it
+#     must be the same request across entries), so this is how a row gets the
+#     one field a given engine needs to answer at all.
+#
 # Usage:
 #   ./run-mem-sweep.sh                 # dry run: plan + guard, loads nothing
 #   ./run-mem-sweep.sh --run           # the window, over every ${run} entry
@@ -263,13 +276,35 @@ def evictions(since):
     return [l for l in out.splitlines() if "capacity: model=" in l and "evict=" in l]
 
 
+# What the probe actually got back. A load is proven by the pool moving; whether
+# the model ANSWERED is a separate fact, and at DECODE_TOKENS=24 a thinking model
+# spends the whole budget on reasoning and returns content "" (AGENTS.md: lfm3
+# did it at 900 too). Recording the shape keeps "ok" meaning "loaded" without
+# letting it also mean "answered".
+ANSWER = {}
+
+
+def answer_shape(body):
+    ch = (body.get("choices") or [{}])[0]
+    msg = ch.get("message") or {}
+    usage = body.get("usage") or {}
+    return {"finish": ch.get("finish_reason"),
+            "content": len(msg.get("content") or ""),
+            "reasoning": len(msg.get("reasoning_content") or ""),
+            "completion_tokens": usage.get("completion_tokens")}
+
+
 def drive(entry, deadline):
     """Trigger the load plus one request. Returns how it was driven, or None."""
+    extra = json.loads(os.environ.get("DRIVE_EXTRA_JSON", "{}"))
     while time.time() < deadline:
         try:
-            post("/v1/chat/completions", {
+            body = post("/v1/chat/completions", {
                 "model": entry, "max_tokens": DECODE_TOKENS,
-                "messages": [{"role": "user", "content": "Reply with exactly: sweep"}]})
+                "messages": [{"role": "user", "content": "Reply with exactly: sweep"}],
+                **extra})
+            ANSWER.clear()
+            ANSWER.update(answer_shape(body))
             return "chat"
         except urllib.error.HTTPError as e:
             body = ""
@@ -279,10 +314,15 @@ def drive(entry, deadline):
                 pass
             if e.code == 501 and "systemone" in body:
                 try:                      # decision model, by design (TODO §1)
-                    post("/v1/systemone", {
+                    body = post("/v1/systemone", {
                         "model": entry, "state": "sweep baseline for measurement",
                         "questions": {"q": {"type": "noul",
                                             "instructions": "Report the load."}}})
+                    ANSWER.clear()
+                    ANSWER.update({"finish": "systemone",
+                                   "content": len(json.dumps(body)),
+                                   "reasoning": 0,
+                                   "completion_tokens": None})
                     return "systemone"
                 except Exception:
                     pass
@@ -400,6 +440,12 @@ for e in plan:
         status = f"VOID ({len(void)} eviction line(s))"
     else:
         status = "ok"
+    # An answered reply is not part of a memory row's evidence, but an empty one
+    # on a chat entry is worth saying out loud: it means the shipped posture
+    # truncates, which the load numbers would otherwise hide.
+    if m["how"] == "chat" and not ANSWER.get("content"):
+        status += f" EMPTY-REPLY(finish={ANSWER.get('finish')}, " \
+                  f"reasoning={ANSWER.get('reasoning')}c)"
     rows.append((e, m, status))
     fmt = lambda v: f"{v:>6}" if v is not None else "     -"
     print(f"  {e:20} claim {CFG[e]['claim'] or 0:>6}  base {m['base']:>6}  "

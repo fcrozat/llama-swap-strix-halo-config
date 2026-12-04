@@ -670,6 +670,77 @@ models:
     evict_cost: 30
     concurrencyLimit: 4
 
+  # Qwen4 35B-A3B: the arch 0.40.0 added to core, so this entry needs no module
+  # and nothing from gufo_ext. `gufo --version` on 0.40.0 lists
+  # `qwen4_35b_a3b 0.1.0 (src/models/qwen4_35b_a3b)` under Built extensions and
+  # `provider qwen4-35b-a3b-q4: available`.
+  #
+  # --model takes the installed ID and that is not cosmetic. `--version` names
+  # gguf:qwen4exp as a SHARED key: "the first probe to accept a file serves it,
+  # asked in this order: 1. flash-next-q4 (qwen38_flash_next) ... 2.
+  # qwen4-35b-a3b-q4". A raw path therefore puts this file in front of
+  # flash-next's probe first and leaves which engine serves it to probe
+  # acceptance - the same key flash-next's own GGUF carries (its
+  # general.architecture is qwen4exp, see gufo-flash-next above). The ID picks
+  # the extension that installed the files and the revision/SHA-256 that store
+  # pins them to. `gufo model --help`: "Pass an installed model's ID or
+  # repository to --model to use it."
+  #
+  # GUFO_MODELS_DIR is set on this cmd alone, not on gufo_pod: the pod mounts
+  # /models but deliberately does not set the variable (AGENTS.md, "Paths"), and
+  # setting it for the family would change how ten other entries resolve their
+  # --model arguments just to buy this one an ID. Without it gufo looks in
+  # $XDG_DATA_HOME/gufo/models and the ID does not resolve at all.
+  #
+  # --cache-ram-bytes is pinned rather than left at its default, and that is a
+  # claim decision, not a tuning one: the default is "auto: half of free RAM, at
+  # most 32 GiB", so an unbounded entry prices itself differently depending on
+  # what else was resident when it loaded - the self-sizing shape AGENTS.md
+  # says makes a measured peak a floor instead of a bill. 8 GiB is what
+  # gufo-inkling takes and prices. The lever down is here, not in --context.
+  gufo-qwen4-35b-a3b:
+    name: Qwen4 35B A3B Q4_K_XL (gufo, built-in arch)
+    useModelName: qwen4-35b-a3b
+    aliases:
+      - Qwen4-35B-A3B
+    cmd: |
+      ${gufo_pod} --env GUFO_MODELS_DIR=/models ${gufo_image} ${gufo_serve_llm}
+      ${gufo_sessions} ${gufo_serve_tail}
+      --model qwen4-35b-a3b-q4
+      --served-model-name qwen4-35b-a3b
+      --cache-ram-bytes 8589934592
+    cmdStop: podman stop ls-gufo-qwen4-35b-a3b
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    capabilities:
+      in: [text]
+      out: [text]
+    # Measured 2026-12-04, pinned window, one load alone: base 124024, trough
+    # 82138, so the host gave up 41886; the engine said 41806 and
+    # gpu_device_used_mib 40358 - three instruments inside 1.5 GiB, unlike the
+    # 15 GiB disagreement AGENTS.md records for the other gufo entries. The
+    # sweep therefore suggested 42000, and for this entry that suggestion is
+    # wrong, because it reads the peak as the bill:
+    #
+    #   * --cache-ram-bytes is a *retained* budget that fills after the load.
+    #     Its default is "0 = auto: half of free RAM, at most 32 GiB", so this
+    #     engine is designed to grow into whatever is free - which is why the
+    #     explicit 8192 above is worth having, and why the load peak cannot be
+    #     the claim. Same shape as faf's RAM tier (AGENTS.md).
+    #   * KV for 4 sessions at 131072 was not resident either: the weights are
+    #     35390, so the probe left 6496 for context state and overhead.
+    #
+    # A claim that tracks t0 admits a co-tenant the cache then takes back, and
+    # with SwapTotal: 0 that is the OOM killer choosing the victim. So the row
+    # stays the composed worst case (weights + the 8192 cache + KV), and
+    # TODO.md §13 names the three measurements that would let it come down.
+    capacities: {mem: 60000}
+    # No traffic history to price this on yet, so it starts where inkling sits:
+    # mid-set, leaves before flash-next, keeps the small entries. Raise it when
+    # the journal says who actually asks for it (TODO.md §2 is that count).
+    evict_cost: 30
+    concurrencyLimit: 4
+
   # LFM3 family, from the gufo-org/lfm3-gufo-extension (providers lfm3 (text),
   # lfm3-vl (vision), lfm3-audio-asr / lfm3-audio-tts (speech) and d1
   # (decisions)). The store moved 0.6.2 -> 0.7.0 on 2026-12-01, when
