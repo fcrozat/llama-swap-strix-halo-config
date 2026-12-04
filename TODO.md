@@ -5,13 +5,14 @@ to apply a config change without taking the agent's own model down, how to
 measure what a model really costs, and what belongs to the distro package rather
 than to this tree.
 
-Measured 2026-11-22 through 2026-11-27. Three entries were already declared from
+Measured 2026-11-22 through 2026-12-04. Three entries were already declared from
 a load before this week: gufo-flash-next 112000 (111.8 GiB), gufo-inkling and
 gufo-ds41 122000, measured 122002 - the first entry found claiming less than it
 costs, and it now declares the measurement (§2). Retaken 2026-12-01 on gufo
-0.7.0 at 122930, so that entry declares 123000 today. Four more - the `hipfire-*` set
-- are composed from the engine's own load lines, which is a different method and
-says so in the entry (section 5). The other ten were claims, and flash-next was
+0.7.0 at 122930; that entry declares 123000 and has been parked with its
+module since 2026-12-04 (§14). Four more - the `hipfire-*` set - are composed
+from the engine's own load lines, which is a different method and says so in
+the entry (section 5). The other ten were claims, and flash-next was
 3.3x under-declared until someone measured it; §1 has the figures. gufo-inkling
 has since moved off the host delta, because on a unified box the host number is
 not the bigger one (§4).
@@ -37,7 +38,8 @@ question on this list:
    default and ds41 stays exclusive. Traffic settled it rather than arithmetic -
    72 h of journal, 8302 requests to flash-next, exactly one load of ds41, and
    that load was the measurement that wrote ds41's number. The exclusivity has
-   no victim yet.
+   no victim yet, and since §14 parked ds41 it has no subject on the box
+   either - the decision stands, ready for whatever claims that much next.
 
 `--context` on the gufo side is no longer an open item and the reason is written
 where a reader will meet it - the `gufo_serve_tail` comment - rather than left as
@@ -47,20 +49,47 @@ window that was cheap to cut over there has a buyer here. It costs ds41's
 exclusivity and that cost is accepted, not ignored. Reopen it with a measurement,
 not with the number.
 
-The window itself stopped being an improvisation today: `./run-mem-sweep.sh` now
-carries the whole method - pin, prove the pin, watchdog, refuse a non-empty pool,
-void a row on a foreign `capacity:` line, unpin on a trap even if the sweep is
-killed - and defaults to a dry run that loads nothing. That makes the next window
-a decision about cost rather than an hour of care.
+The window itself stopped being an improvisation on 2026-11-24:
+`run-mem-sweep.sh` carries the whole method - pin, prove the pin, watchdog,
+refuse a non-empty pool, void a row on a foreign `capacity:` line, unpin on a
+trap even if the sweep is killed - and defaults to a dry run that loads
+nothing. That makes the next window a decision about cost rather than an hour
+of care.
 
-Nothing is blocked. §4's device-versus-host question was closed by decision
+One thing is blocked, and it is not ours to unblock: the six parked entries
+return when a reviewed module build exists for extension API 0.3.67 (§14).
+Nothing else is. §4's device-versus-host question was closed by decision
 rather than by a root read, and §4 says so plainly rather than leaving a note
 that somebody with root ought to look.
 
 2026-11-27: the LFM3 family landed five entries (§9) - 2B-class text, VL,
 audio and decision shapes, claimed from the sweep rather than estimated. One
 request is still open: the VL entry's image input, which no request has sent
-yet.
+yet - and which cannot be sent now, because §14 parked that entry.
+
+2026-12-04: gufo moved to 0.40.0 (extension API 0.3.67) and the served set
+moved twice. `deepseek41flash` and `lfm3` have no reviewed release at that API
+level, so the six entries that need a module are parked - 26 down to 20 - and
+re-enabling them is upstream's build rather than ours (§14). And
+`gufo-qwen4-35b-a3b` arrived: 37.14 GB on a built-in arch with no module that
+could go stale, measured at load 41886 with three instruments agreeing inside
+1.5 GiB for the first time on this box, and claimed at 60000 rather than the
+42000 the sweep suggested, because a retained RAM cache and four sessions of KV
+are not resident at t0 (§13). Its vision is on and proven by an image that came
+back described correctly, at 163 MiB rather than the 857 the sidecar weighs.
+
+One open item came out of that day, and it is the kind that looks like nothing:
+
+1. **The pool ceiling cites an entry that is no longer served.** 124000 was set
+   because gufo-ds41 measured 122930 and a ceiling below a model means
+   llama-swap declines to start it (§2). ds41 is parked, so the largest live
+   claim is now faf-flash-next at 115000, then gufo-deepseek 113000 and
+   gufo-flash-next 112000, and the ceiling could come down towards them - not
+   all the way to 115000, because §12 holds that figure as a composed claim
+   still awaiting the RAM-tier demonstration, so the ceiling follows that
+   measurement rather than leading it. What is left is the difference between
+   refusing and admitting a co-tenant that fills a box with no swap. Move it
+   with the arithmetic beside it, and retake it the day a module lands.
 
 ## 1. The ten entries that were guesses, measured
 
@@ -1212,7 +1241,11 @@ What is still open:
   sidecar is on disk and the text path answers, but the in block would be
   [text, image] only if an image request succeeds. Open: send a small
   solid-color PNG through the swap; if it answers correctly, move the in
-  block to [text, image].
+  block to [text, image]. **Blocked since 2026-12-04:** the entry is one of
+  the six parked in §14, so there is nothing to send it to until an lfm3
+  module exists at extension API 0.3.67. The method itself is no longer
+  unproven on this box - §13 did exactly this for Qwen4 with a red disc - so
+  when the module lands this is a window, not an experiment.
 - The text pair carries one 46/115-token smoke reply each, not a workload:
   no throughput at a length that means anything. The decode figures are
   one reply each, not a rate over a workload.
