@@ -58,9 +58,12 @@ of care.
 
 One thing is blocked, and it is not ours to unblock: the six parked entries
 return when a reviewed module build exists for extension API 0.3.67 (§14).
-Nothing else is. §4's device-versus-host question was closed by decision
-rather than by a root read, and §4 says so plainly rather than leaving a note
-that somebody with root ought to look.
+Nothing else is blocked, but two things are owed, and both are ours: nothing on
+this box has been measured on gufo 0.40.0 except the row added today (§1), and
+the pool ceiling has lost the measurement that set it (item 1 below). §4's
+device-versus-host question was closed by decision rather than by a root read,
+and §4 says so plainly rather than leaving a note that somebody with root ought
+to look.
 
 2026-11-27: the LFM3 family landed five entries (§9) - 2B-class text, VL,
 audio and decision shapes, claimed from the sweep rather than estimated. One
@@ -78,7 +81,7 @@ could go stale, measured at load 41886 with three instruments agreeing inside
 are not resident at t0 (§13). Its vision is on and proven by an image that came
 back described correctly, at 163 MiB rather than the 857 the sidecar weighs.
 
-One open item came out of that day, and it is the kind that looks like nothing:
+Two open items, both the kind that look like nothing:
 
 1. **The pool ceiling cites an entry that is no longer served.** 124000 was set
    because gufo-ds41 measured 122930 and a ceiling below a model means
@@ -90,6 +93,18 @@ One open item came out of that day, and it is the kind that looks like nothing:
    measurement rather than leading it. What is left is the difference between
    refusing and admitting a co-tenant that fills a box with no swap. Move it
    with the arithmetic beside it, and retake it the day a module lands.
+2. **Eight live gufo entries have no figure for the build that is running.**
+   0.40.0 is up, and since the restart that installed it the router has started
+   two containers - the flash-next preload and Qwen4 - so exactly one gufo
+   number on the box was set against the engine actually here: Qwen4's 60000,
+   composed today over a load measured at 41886. Five of
+   the eight were measured on a gufo whose build the entry never names; the two
+   TTS variants inherited Base's figure and have never loaded on anything
+   (§11); and `gufo-inkling`'s 50000 is not a measurement on any build at all,
+   just 49300 inherited plus a drafter allowance (§8). The retakes this file
+   has across a version moved about 1%, so the numbers are probably sound -
+   what is unproven is that the eight still *load*, which is exactly what §14
+   warns about. §1's last subsection lists them in the order to take them.
 
 ## 1. The ten entries that were guesses, measured
 
@@ -284,6 +299,56 @@ claims 139000 and is refused, which is the whole point of the sweep. The
 headroom that paragraph was asking for is earned rather than predicted now: the
 macro asks 65536, the six rows were re-swept at it the same evening, and the pair
 is 114000 and fits.
+
+### After 0.40.0: eight entries have no figure for the running build
+
+The upgrade is in - `gufo --version` says 0.40.0 - and since the restart that
+installed it the router has started two containers: `gufo-flash-next` as the
+preload and `gufo-qwen4-35b-a3b` for §13's measurement. Reading the journal for
+today is enough to see it; nothing else ran. So exactly one gufo number on this
+box was set against the engine that is actually here, and it is the new one:
+Qwen4, claimed 60000 today over a load measured at 41886 (§13). What the other
+eight rest on:
+
+| Entry | Claim | What the file records beside it |
+| --- | --- | --- |
+| `gufo-deepseek` | 113000 | host trough 112863, settled - build not named |
+| `gufo-27b` | 45000 | trough 44288, settled 44260 - build not named |
+| `gufo-flash-next` | 112000 | the same sweep; loaded on 0.40.0, never read |
+| `gufo-inkling` | 50000 | **not a measurement** - see below |
+| `qwen3-asr` | 5500 | 2026-11-27, delta 5384 |
+| `qwen3-tts` | 6500 | 2026-11-27, delta 6271 |
+| both TTS variants | 6500 | inherited from Base, never loaded (§11) |
+
+Say the honest thing about the size of this, because the temptation is to
+inflate it: the only two retakes this file has across a gufo version moved about
+1% - 2026-12-01 re-ran ds41 on 0.7.0 and the same load was 928 MiB hungrier on a
+122930 claim, and the LFM3 rows went 5210 to 5271. So these eight numbers
+probably still describe their models to within a percent or two. What that
+argument does not touch is the other two findings:
+
+- **None of the eight has been proven to load on 0.40.0.** §14 is the counter-
+  example to any assumption there: the same upgrade took six entries down
+  because their modules did not follow the extension API. The eight here are
+  built-in arches and built-in audio providers rather than modules, which is why
+  they are unlikely to be the same failure - and why nobody should assert it
+  either way without loading one.
+- **`gufo-inkling` has no measurement underneath it**, on any build: §8 records
+  the 50000 as 49300 inherited plus the documented ~700 MiB drafter allowance,
+  rounded up, and says in as many words that it is not a re-measurement. That
+  gap predates the upgrade and survives it, and is worth whatever the next
+  window is entirely independently of the version question.
+
+So the item is cheap and small, in that order: no download, no new weights, one
+window slot each, and `run-mem-sweep.sh` does the rest. Order by what the pool
+arithmetic leans on - `gufo-deepseek` first, because 113000 is the largest live
+claim after faf's 115000 and the ceiling decision above is stated in terms of
+it; then inkling, on its own account; then 27b and flash-next; the four audio
+services last, since §10's notes on them (`input_audio` on an unsuitable `serve`
+form, what a voice clone returns) are engine behaviour as well as memory, and
+§10 confirms only that `serve asr`, `serve tts` and `serve decision` still exist
+in 0.40.0 - the one thing known about them since.
+
 
 ## 2. Decide whether flash-next exclusivity is acceptable
 
