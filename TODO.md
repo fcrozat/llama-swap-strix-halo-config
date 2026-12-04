@@ -1721,6 +1721,30 @@ agreeing exactly, the hour not. Any time a container timestamp is compared with
 a `journalctl` or sweep-log timestamp, that is an hour of skew, not a mystery
 about which load was which.
 
+### 256k: the context doubled, and the KV that scales with it doubled too
+
+`--context` raised 131072 -> 262144 on 2026-12-04. Only this entry moves - the
+shared `gufo_serve_tail` keeps 131072 for the rest, and gufo honours the last
+repeated flag, the override `run-gufo.sh` relies on. Re-measured the same way:
+a restart, the pool emptied and settled, one load alone. It reported
+`context_tokens=262144` and `state_reserved_mib 21200`, against 10640 at
+131072 - KV is the one term that scales with `--context`, and it came back
+almost exactly doubled (21200 / 10640 = 1.99). The host gave up 123441 -> 84275
+across the load, `gpu_device_used_mib` 38338, the same inside-1-GiB agreement
+the 131072 row showed.
+
+So the composed claim grows by the KV delta: 60000 + (21200 - 10640) = 70560,
+rounded up to the next 500 as the sweep does - **71000**. Weights (35390), the
+8192 cache and the overhead are unchanged; only the context scales.
+
+Two caveats, both shapes AGENTS.md already names. This was not a pinned window:
+the harness reaches `:8080` over the LAN address, and `run-mem-sweep.sh` pins
+llama-swap to 127.0.0.1 only, which would refuse this very session mid-window -
+so the load was driven by the session's own reconnect and read from
+`load_completed`, not a sweep trough. And it is one load from a settled pool,
+not the four-sessions-at-full-context figure item 2 wants; the claim is still
+the composed worst case, now at 256k.
+
 ### Still open on this entry
 
 * Throughput at more than one stream. 58.5 tok/s decode is gufo's own

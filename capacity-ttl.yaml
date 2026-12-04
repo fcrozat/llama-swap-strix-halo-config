@@ -756,6 +756,10 @@ models:
     useModelName: qwen4-35b-a3b
     aliases:
       - Qwen4-35B-A3B
+    # --context 262144 at the end of cmd overrides the 131072 in the shared
+    # gufo_serve_tail: gufo honours the last repeated flag, the same override
+    # run-gufo.sh relies on ("CLI flags come after, so both can override these
+    # same keys"). Only this entry moves to 256k; the tail is untouched.
     cmd: |
       ${gufo_pod} --env GUFO_MODELS_DIR=/models ${gufo_image} ${gufo_serve_llm}
       ${gufo_sessions} ${gufo_serve_tail}
@@ -763,6 +767,7 @@ models:
       --mmproj /models/qwen4-35b-a3b-q4/mmproj-BF16.gguf
       --served-model-name qwen4-35b-a3b
       --cache-ram-bytes 8589934592
+      --context 262144
     cmdStop: podman stop ls-gufo-qwen4-35b-a3b
     checkEndpoint: /ready
     proxy: http://localhost:${PORT}
@@ -792,7 +797,14 @@ models:
     # with SwapTotal: 0 that is the OOM killer choosing the victim. So the row
     # stays the composed worst case (weights + the 8192 cache + KV), and
     # TODO.md §13 names the three measurements that would let it come down.
-    capacities: {mem: 60000}
+    #
+    # 2026-12-04: --context raised 131072 -> 262144 and re-measured. The load
+    # reported state_reserved_mib=21200 against 10640 at 131072 - KV is the one
+    # term that scales with context, and it doubled almost exactly. The claim
+    # grows by that 10560 to 71000 (rounded up to the next 500, as the sweep
+    # does). host_available 123441 -> 84275 across the load and gpu_device_used
+    # 38338 agree to inside 1 GiB, the same as the 131072 row.
+    capacities: {mem: 71000}
     # No traffic history to price this on yet, so it starts where inkling sits:
     # mid-set, leaves before flash-next, keeps the small entries. Raise it when
     # the journal says who actually asks for it (TODO.md §2 is that count).
