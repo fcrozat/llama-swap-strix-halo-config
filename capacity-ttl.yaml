@@ -339,7 +339,7 @@ models:
   # anything. The entry carries the figures.
   # PARKED 2026-12-04 - the six entries parked together in this file are the
   # cost of one thing: both gufo extension modules fail to compile against
-  # 0.40.0 (extension API 0.3.52). deepseek41flash dies at
+  # 0.40.0 (extension API 0.3.67). deepseek41flash dies at
   # source/vision/encoder.hip:4 with `openssl/evp.h file not found`, the runtime
   # image shipping no openssl headers; lfm3 dies at four targets that still name
   # gufo::quant::{QuantizedBlockElements,EncodedSizeBytes}, which 0.39.0 moved
@@ -366,6 +366,59 @@ models:
   # ./run-gufo.sh ext update until it reports the module built rather than
   # stale, uncomment the six, /usr/bin/llama-swap -validate, announced restart.
 
+#  gufo-ds41:
+#    name: DeepSeek V4.1 Flash IQ1_M (gufo, dspark, streamed experts)
+#    # useModelName goes upstream; aliases are the names clients may use
+#    # (includeAliasesInList advertises them in /v1/models)
+#    useModelName: DeepSeek V4.1 Flash
+#    aliases:
+#      - DeepSeek V4.1 Flash
+#    cmd: |
+#      ${gufo_ds41_run}
+#      --model ${ds41_dir}/${ds41_q}-00001-of-00006.gguf
+#      --stream-experts --speculative dspark
+#      --dspark-model ${ds41_dir}/${ds41_draft}
+#    cmdStop: podman stop ls-gufo-ds41
+#    checkEndpoint: /ready
+#    proxy: http://localhost:${PORT}
+#    # dense weights + drafter 4.6 GiB + an expert cache that defaults to "what
+#    # the sessions leave". No --mmproj: image input costs 0.9 GiB. Measured
+#    # 2026-11-24 on a free pool, first load of this model here: host available
+#    # 124455 -> 2453 = 122002 MiB (2 sessions, 131072 context,
+#    # --stream-experts, dspark draft, disk cache on), 133.9 s to
+#    # load_completed, gpu_device_used_mib 120143 of 122880. Retaken 2026-12-01
+#    # on gufo 0.7.0 with deepseek41flash 0.5.1 (extension API 0.3.58), in a
+#    # pinned window over a pool emptied and left settled: base 123951 -> trough
+#    # 1021 = 122930 MiB peak, the engine's own delta 122792, device 120649,
+#    # 183.7 s to an answered chat through the swap. Four instruments, and the
+#    # two independent ones land 138 MiB apart, which is the closest they have
+#    # ever agreed on this box. That peak is 928 over what this entry claimed,
+#    # so the claim is 123000. Read the trough, though: this model leaves the
+#    # machine with 1021 MiB available, and SwapTotal is 0, so the run macro's
+#    # own arithmetic is the only thing between this load and the OOM killer -
+#    # which is why run-mem-sweep.sh now carries a FLOOR it will abort on. The
+#    # module being [installed, ready] was not evidence on its own: the load
+#    # answering is. What it declared, 114000, was 8002 MiB under that and the
+#    # pool was 118000 - the entry was permitted to start something the box
+#    # cannot hold, the exact condition this file exists to prevent. Decided
+#    # 2026-11-24: the ceiling went up to 124000 (see routing above) and the
+#    # claim now states the measurement, so the model stays loadable and the
+#    # pool admits the truth. Consequence to know before asking for it: 123000
+#    # of 124000 leaves less than the cheapest claim (2500), so ds41 loads alone
+#    # or not at all and everything else is evicted for it - that 133.9 s reload
+#    # is the price. Cutting --context is the lever if that stops being
+#    # acceptable; it was asked on 2026-11-24 and left alone, because this is
+#    # the family with long-context traffic, so the exclusivity is accepted
+#    # rather than worked around. Asked a second time the same evening with
+#    # traffic in hand, and it stands: 72 h of journal is 8302 requests to
+#    # flash-next against one load of ds41, and that load was its own
+#    # measurement. Lowering pools.mem under this claim would make ds41 refuse
+#    # rather than evict, trading a warm model nobody misses for this entry
+#    # being unaskable. TODO.md §2.
+#    capacities: {mem: 123000}
+#    evict_cost: 60
+#    concurrencyLimit: 1
+#
   gufo-flash-next:
     name: Qwen3.8 Flash Next (gufo)
     useModelName: Qwen3.8 Flash Next
@@ -798,6 +851,37 @@ models:
   # extensions list, so the module is their only runner - unlike inkling2, which
   # moved into the binary at 0.37.0 and so needed nothing parked.
 
+#  lfm3-1.7b:
+#    name: LFM3 1.7B Q8_0 (gufo)
+#    # The extension declares a public name per provider (first of model_ids
+#    # is primary) and defaults it to the install id for audio only - text
+#    # serves need the flag. Pin the id as the public name and send the same
+#    # through useModelName, which is what the swap forwards upstream.
+#    useModelName: lfm3-1.7b
+#    cmd: >-
+#      ${gufo_lfm3_run}
+#      --model /models/lfm3-1.7b/LFM3-1.7B-Q8_0.gguf
+#      --context 4096 --sessions 2 --speculative off
+#      --served-model-name lfm3-1.7b
+#    cmdStop: podman stop ls-lfm3-1.7b
+#    checkEndpoint: /ready
+#    proxy: http://localhost:${PORT}
+#    # 1846241184 bytes of Q8_0 weights (the same backbone file is what
+#    # lfm3-vl-2b serves with the vision sidecar). Measured 13:43 inside the
+#    # window: baseline 115608, trough 110398, settled 110463, peak 5210 MiB,
+#    # with a real chat reply (46 tokens, 595.8 prefill tps / 109.0 decode
+#    # tps) sent through the swap. The claim rounds the measured peak up.
+#    # Text in/out is claimed on that reply; nothing past it is. Retaken
+#    # 2026-12-01 in the 14:42 window on gufo 0.7.0: peak 5271 (base 123778 ->
+#    # 118507), engine delta 5182, gpu_device_used_mib 4017 - three instruments
+#    # inside 2% of 5210, so the claim stands.
+#    capabilities:
+#      in: [text]
+#      out: [text]
+#    capacities: {mem: 5500}
+#    evict_cost: 5
+#    concurrencyLimit: 4
+#
 #  lfm3-vl-2b:
 #    name: LFM3 VL 2B Q8_0 + BF16 mmproj (gufo)
 #    # Same pinning as lfm3-1.7b; no aliases - the id is the one name.
