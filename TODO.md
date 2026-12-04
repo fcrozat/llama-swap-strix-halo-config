@@ -1585,15 +1585,50 @@ figure is unaffected either way - thinking does not move a gufo resident set -
 which is why the tag is a note and not a void. `DRIVE_EXTRA_JSON` merges one
 field into the probe body for engines that need a switch to answer at all.
 
+### Vision is on, and a red circle is what proves it
+
+Enabled the same evening: `--mmproj /models/qwen4-35b-a3b-q4/mmproj-BF16.gguf`
+and `in: [text, image]`. The flag is written by hand even though 0.40 advertises
+`--mmproj <PATH>  Qwen BF16 vision sidecar (auto-discovered beside model)` -
+discovery looks beside the model file, and these weights are in `UD-Q4_K_XL/`
+while the sidecar is one level up, so relying on it would mean a load that
+serves text and never says it lost the projector.
+
+Proven the way AGENTS.md demands, by a request that answers rather than by a
+field: a generated 192x192 PNG (a red disc on near-white) through the swap, and
+
+    content: The shape is a red circle, and it sits on a plain white background.
+    finish=stop  prompt_tokens=115  reasoning_tokens=79
+    decode_tps 58.5  prefill_tps 438.6  ttft_ms 269.9
+
+with `event=vision_prepared resident_bytes=899263424 identity_ms=532.2
+upload_ms=73.6` in the container log - 857 MiB of projector actually resident,
+not a flag that was quietly ignored. Same load, `load_completed` reports
+`gpu_device_used_mib 40412` against the 40358 of the text-only load and
+`state_reserved_mib 10640`, and the host figure with the pool settled is 42049
+against 41886: **+163 MiB for vision**, because the sidecar lands in device
+accounting that the text load had already reserved. The 60000 claim is unchanged
+and still covers it.
+
+Two things that window got wrong on purpose, both AGENTS.md's: the load evicted
+`gufo-flash-next`, so the sweep-style trough read a delta of 1 MiB and only the
+settled-pool subtraction above means anything; and the pool was not pinned, so
+no other client is excluded from it. That is fine for a +163 MiB question and
+would not be fine for a claim.
+
+Also visible only because the log was read: **the gufo container clock runs an
+hour behind the host**. The load lines say 16:52:03-16:52:26 while the request
+that caused them left the shell at 17:52:01 and returned 27 s later - seconds
+agreeing exactly, the hour not. Any time a container timestamp is compared with
+a `journalctl` or sweep-log timestamp, that is an hour of skew, not a mystery
+about which load was which.
+
 ### Still open on this entry
 
-* **Modality.** `mmproj-BF16.gguf` is on disk and the entry does not pass
-  `--mmproj`, so `capabilities.in` says `[text]` and vision is off. Turning it
-  on is the flag plus `in: [text, image]` - and the rule from AGENTS.md stands:
-  a modality is proven by a real image request that answers, not by a field.
-* **Throughput.** 26.9 s includes the container start and the load, so it is not
-  a tok/s figure. Read gufo's `completion_tokens_per_second` off a warm second
-  request when the entry is next loaded.
+* Throughput at more than one stream. 58.5 tok/s decode is gufo's own
+  `completion_tokens_per_second` on a single request (so it excludes the load,
+  unlike the 26.9 s in the sweep row), but `physical_execution_width: 1` under
+  `requested_logical_concurrency: 4` says nothing about four at once.
 * `evict_cost: 30` is a placeholder inherited from inkling with no traffic
   history behind it (§2 is that count).
 * `tools` unset, as everywhere on this box.

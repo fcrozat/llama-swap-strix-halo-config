@@ -265,7 +265,11 @@ prompt, so a live agent works on these models and stopping its engine answers
 the in-flight request with a 500. Unload what you are served by, keep every
 model request out of the window, and read a `capacity: model=... evict=[...]`
 line dated inside that window as grounds to void the row: something else wanted
-a model while you were measuring.
+a model while you were measuring. Date the engine's own lines with the same
+care and expect skew between them and the journal - a load the host started at
+17:52:01 logged itself as 16:52:26 inside the container, seconds agreeing and
+the hour not - so match such lines on seconds and treat the hour as the
+container's clock, not as evidence about which load was which.
 
 An unmanaged probe container is worse than inaccurate, it is unsafe: the router's
 pool arithmetic cannot see what a container it did not start is holding, so it

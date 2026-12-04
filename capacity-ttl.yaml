@@ -707,13 +707,18 @@ models:
       ${gufo_pod} --env GUFO_MODELS_DIR=/models ${gufo_image} ${gufo_serve_llm}
       ${gufo_sessions} ${gufo_serve_tail}
       --model qwen4-35b-a3b-q4
+      --mmproj /models/qwen4-35b-a3b-q4/mmproj-BF16.gguf
       --served-model-name qwen4-35b-a3b
       --cache-ram-bytes 8589934592
     cmdStop: podman stop ls-gufo-qwen4-35b-a3b
     checkEndpoint: /ready
     proxy: http://localhost:${PORT}
+    # --mmproj is named by hand even though gufo 0.40 says it auto-discovers
+    # the sidecar: discovery looks beside the model file, and these weights are
+    # in UD-Q4_K_XL/ while mmproj-BF16.gguf sits one level up. Claimed by hand
+    # too, per AGENTS.md - a modality is a request that answers, not a field.
     capabilities:
-      in: [text]
+      in: [text, image]
       out: [text]
     # Measured 2026-12-04, pinned window, one load alone: base 124024, trough
     # 82138, so the host gave up 41886; the engine said 41806 and
