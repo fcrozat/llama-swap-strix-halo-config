@@ -1497,3 +1497,46 @@ something has changed the default or the file. That reading closed a little on
 the first load: `low-memory = adapt (file:52)` is what the engine printed, and the
 adapt path announced itself (`low-memory adapt: short of it, the RAM caches are
 turned down`), so the flag table's default is not what mattered here.
+## 14. 0.40.0 left two modules unbuilt, so six entries are parked
+
+`gufo ext list` on 0.40.0 (extension API 0.3.67) says of both `deepseek41flash`
+and `lfm3` that no reviewed release supports linux at that API level. Not
+`needs update` - so `ext update` has nothing to build and there is nothing local
+to rebuild, because the runner source arrives inside the module and a first
+build would be building it blind. `gufo serve llm --help` names no `deepseek41*`
+and no `lfm3*` arch either, so those archs are genuinely outside the binary
+(§8 is the same failure with a module that *was* buildable).
+
+Parked in place, as comments: `gufo-ds41`, `lfm3-1.7b`, `lfm3-vl-2b`,
+`lfm3-audio-asr`, `lfm3-audio-tts`, `d1-omni-2b`. 26 -> 20 served entries; the
+box that restarted at 16:52 answered 21 because §13's Qwen4 entry went in the
+same evening before it.
+
+There is no first-class off switch. `disabled` appears once in the whole
+upstream config schema and it is `performance.disabled`; there is no
+`models.<id>.disabled` and nothing that hides an entry. So disabling means
+removing it from the served config, and commenting it in place keeps one file as
+the truth, keeps `-validate` parsing it, and makes re-enabling an uncomment.
+
+Why that was worth a restart rather than a note: an entry that cannot load still
+spends a model before it fails. The unit's journal has
+
+    capacity: model=lfm3-audio-tts evict=[qwen3-tts-customvoice]
+    capacity: model=gufo-ds41 evict=[gufo-flash-next]
+
+The router chose a victim to make room, and the entry then died on the module
+check. One client retrying an unloadable id costs a working model plus a
+`healthCheckTimeout` wait, on a box where the pool ceiling is the only
+protection there is.
+
+`gufo-deepseek` deliberately stays: it takes no module, because
+`--stream-experts` was ds41's only reason to need one.
+
+Applied at 16:52:13 - `/health` 200 within 2 s, preload ready 64 s, `/v1/models`
+lists 21 entries and 27 ids (21 plus exactly the six aliases), and the six
+parked names are 0 hits. No `groups:` or `matrix:` referenced any of them.
+
+Re-enabling is: uncomment, `llama-swap -validate -config capacity-ttl.yaml`
+prints 27 again, announced restart. The weights stay on disk meanwhile - three
+converts of DeepSeek-V4-Flash and the LFM2.5/LFM3 audio weights - because a
+later runner is then a config edit away rather than another re-download.
