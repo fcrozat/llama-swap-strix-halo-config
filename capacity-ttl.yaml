@@ -337,88 +337,77 @@ models:
   # 2026-12-01 in a pinned window and answered: 122930 MiB of host, 183.7 s to
   # the first reply, MemAvailable bottoming at 1021 MiB with no swap to catch
   # anything. The entry carries the figures.
-  # PARKED 2026-12-04 - the six entries parked together in this file are the
-  # cost of one thing: both gufo extension modules fail to compile against
-  # 0.40.0 (extension API 0.3.67). deepseek41flash dies at
-  # source/vision/encoder.hip:4 with `openssl/evp.h file not found`, the runtime
-  # image shipping no openssl headers; lfm3 dies at four targets that still name
-  # gufo::quant::{QuantizedBlockElements,EncodedSizeBytes}, which 0.39.0 moved
-  # to gufo::core::. `gufo ext list` calls both stale and gufo skips a stale
-  # module quietly - the container starts, /ready answers 200, and the failure
-  # exists only as `extension <name> is not built for this gufo` in that
-  # container log.
-  # Which is why they are out of the served config rather than left in looking
-  # broken: an entry that cannot load still chooses its eviction victim first.
-  # Twice in the unit's own journal, at 2026-12-03 17:40:15 and 2026-11-27
-  # 22:09:00, the load-bearing part of each line verbatim (AGENTS.md: the
-  # model=/evict= pair is the answer, the numbers beside it are not):
-  #   capacity: model=lfm3-audio-tts evict=[qwen3-tts-customvoice]
-  #   capacity: model=gufo-ds41 evict=[gufo-flash-next]
-  # so one client retry against an unloadable id costs a working model plus a
-  # healthCheckTimeout wait, on a box with SwapTotal 0 where the pool ceiling is
-  # the only protection there is. Parking turns a stale extension from
-  # contagious back to invisible. gufo-deepseek is deliberately NOT parked: it
-  # takes no module, --stream-experts is ds41's only reason to need one.
-  # Parked, not deleted. installed.json still pins deepseek41flash 0.5.1 and
-  # lfm3 0.7.0 and the 2026-12-01 builds are still under
-  # ~/.local/share/gufo/extensions/<name>/modules, so a rollback to a pre-0.39.0
-  # image would still find its modules and nothing here is lost. To re-enable:
-  # ./run-gufo.sh ext update until it reports the module built rather than
-  # stale, uncomment the six, /usr/bin/llama-swap -validate, announced restart.
+  # UNPARKED 2026-12-05. This entry was PARKED 2026-12-04 - with the five lfm3
+  # entries - when both gufo extension modules failed to compile against
+  # 0.40.0 (extension API 0.3.67). deepseek41flash died at
+  # source/vision/encoder.hip:4 with `openssl/evp.h file not found`, the
+  # runtime image shipping no openssl headers; the lfm3 five were restored
+  # 2026-12-04 at their upstream fix - see the banner at those entries below.
+  # deepseek41flash is now 0.7.0, whose encoder.hip drops the OpenSSL include
+  # outright, and it came from git (franzmoca/ds41-gufo-extension @235c69c5,
+  # the 0.7.0 release commit), not `ext update`: the reviewed registry still
+  # offers only the broken 0.5.1, so a registry update could never reach the
+  # fix. `gufo ext list` reads it [installed, ready] against the running gufo.
+  # Carried warning: the 123000 claim below was measured 2026-12-01 against
+  # 0.5.1, so it belongs to the old module - re-take it before quoting,
+  # because on SwapTotal 0 an under-claim loads two models that do not fit
+  # and hands the OOM killer the choice of victim. The 2026-12-01 builds
+  # remain under ~/.local/share/gufo/extensions/<name>/modules, so a rollback
+  # to a pre-0.39.0 image would still find its modules.
 
-#  gufo-ds41:
-#    name: DeepSeek V4.1 Flash IQ1_M (gufo, dspark, streamed experts)
-#    # useModelName goes upstream; aliases are the names clients may use
-#    # (includeAliasesInList advertises them in /v1/models)
-#    useModelName: DeepSeek V4.1 Flash
-#    aliases:
-#      - DeepSeek V4.1 Flash
-#    cmd: |
-#      ${gufo_ds41_run}
-#      --model ${ds41_dir}/${ds41_q}-00001-of-00006.gguf
-#      --stream-experts --speculative dspark
-#      --dspark-model ${ds41_dir}/${ds41_draft}
-#    cmdStop: podman stop ls-gufo-ds41
-#    checkEndpoint: /ready
-#    proxy: http://localhost:${PORT}
-#    # dense weights + drafter 4.6 GiB + an expert cache that defaults to "what
-#    # the sessions leave". No --mmproj: image input costs 0.9 GiB. Measured
-#    # 2026-11-24 on a free pool, first load of this model here: host available
-#    # 124455 -> 2453 = 122002 MiB (2 sessions, 131072 context,
-#    # --stream-experts, dspark draft, disk cache on), 133.9 s to
-#    # load_completed, gpu_device_used_mib 120143 of 122880. Retaken 2026-12-01
-#    # on gufo 0.7.0 with deepseek41flash 0.5.1 (extension API 0.3.58), in a
-#    # pinned window over a pool emptied and left settled: base 123951 -> trough
-#    # 1021 = 122930 MiB peak, the engine's own delta 122792, device 120649,
-#    # 183.7 s to an answered chat through the swap. Four instruments, and the
-#    # two independent ones land 138 MiB apart, which is the closest they have
-#    # ever agreed on this box. That peak is 928 over what this entry claimed,
-#    # so the claim is 123000. Read the trough, though: this model leaves the
-#    # machine with 1021 MiB available, and SwapTotal is 0, so the run macro's
-#    # own arithmetic is the only thing between this load and the OOM killer -
-#    # which is why run-mem-sweep.sh now carries a FLOOR it will abort on. The
-#    # module being [installed, ready] was not evidence on its own: the load
-#    # answering is. What it declared, 114000, was 8002 MiB under that and the
-#    # pool was 118000 - the entry was permitted to start something the box
-#    # cannot hold, the exact condition this file exists to prevent. Decided
-#    # 2026-11-24: the ceiling went up to 124000 (see routing above) and the
-#    # claim now states the measurement, so the model stays loadable and the
-#    # pool admits the truth. Consequence to know before asking for it: 123000
-#    # of 124000 leaves less than the cheapest claim (2500), so ds41 loads alone
-#    # or not at all and everything else is evicted for it - that 133.9 s reload
-#    # is the price. Cutting --context is the lever if that stops being
-#    # acceptable; it was asked on 2026-11-24 and left alone, because this is
-#    # the family with long-context traffic, so the exclusivity is accepted
-#    # rather than worked around. Asked a second time the same evening with
-#    # traffic in hand, and it stands: 72 h of journal is 8302 requests to
-#    # flash-next against one load of ds41, and that load was its own
-#    # measurement. Lowering pools.mem under this claim would make ds41 refuse
-#    # rather than evict, trading a warm model nobody misses for this entry
-#    # being unaskable. TODO.md §2.
-#    capacities: {mem: 123000}
-#    evict_cost: 60
-#    concurrencyLimit: 1
-#
+  gufo-ds41:
+    name: DeepSeek V4.1 Flash IQ1_M (gufo, dspark, streamed experts)
+    # useModelName goes upstream; aliases are the names clients may use
+    # (includeAliasesInList advertises them in /v1/models)
+    useModelName: DeepSeek V4.1 Flash
+    aliases:
+      - DeepSeek V4.1 Flash
+    cmd: |
+      ${gufo_ds41_run}
+      --model ${ds41_dir}/${ds41_q}-00001-of-00006.gguf
+      --stream-experts --speculative dspark
+      --dspark-model ${ds41_dir}/${ds41_draft}
+    cmdStop: podman stop ls-gufo-ds41
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # dense weights + drafter 4.6 GiB + an expert cache that defaults to "what
+    # the sessions leave". No --mmproj: image input costs 0.9 GiB. Measured
+    # 2026-11-24 on a free pool, first load of this model here: host available
+    # 124455 -> 2453 = 122002 MiB (2 sessions, 131072 context,
+    # --stream-experts, dspark draft, disk cache on), 133.9 s to
+    # load_completed, gpu_device_used_mib 120143 of 122880. Retaken 2026-12-01
+    # on gufo 0.7.0 with deepseek41flash 0.5.1 (extension API 0.3.58), in a
+    # pinned window over a pool emptied and left settled: base 123951 -> trough
+    # 1021 = 122930 MiB peak, the engine's own delta 122792, device 120649,
+    # 183.7 s to an answered chat through the swap. Four instruments, and the
+    # two independent ones land 138 MiB apart, which is the closest they have
+    # ever agreed on this box. That peak is 928 over what this entry claimed,
+    # so the claim is 123000. Read the trough, though: this model leaves the
+    # machine with 1021 MiB available, and SwapTotal is 0, so the run macro's
+    # own arithmetic is the only thing between this load and the OOM killer -
+    # which is why run-mem-sweep.sh now carries a FLOOR it will abort on. The
+    # module being [installed, ready] was not evidence on its own: the load
+    # answering is. What it declared, 114000, was 8002 MiB under that and the
+    # pool was 118000 - the entry was permitted to start something the box
+    # cannot hold, the exact condition this file exists to prevent. Decided
+    # 2026-11-24: the ceiling went up to 124000 (see routing above) and the
+    # claim now states the measurement, so the model stays loadable and the
+    # pool admits the truth. Consequence to know before asking for it: 123000
+    # of 124000 leaves less than the cheapest claim (2500), so ds41 loads alone
+    # or not at all and everything else is evicted for it - that 133.9 s reload
+    # is the price. Cutting --context is the lever if that stops being
+    # acceptable; it was asked on 2026-11-24 and left alone, because this is
+    # the family with long-context traffic, so the exclusivity is accepted
+    # rather than worked around. Asked a second time the same evening with
+    # traffic in hand, and it stands: 72 h of journal is 8302 requests to
+    # flash-next against one load of ds41, and that load was its own
+    # measurement. Lowering pools.mem under this claim would make ds41 refuse
+    # rather than evict, trading a warm model nobody misses for this entry
+    # being unaskable. TODO.md §2.
+    capacities: {mem: 123000}
+    evict_cost: 60
+    concurrencyLimit: 1
+
   gufo-flash-next:
     name: Qwen3.8 Flash Next (gufo)
     useModelName: Qwen3.8 Flash Next
@@ -863,7 +852,7 @@ models:
   # `ext list` reads it [installed, ready]. The reviewed registry still offers
   # only 0.7.0, which predates the fix, so this is a git build, not an
   # `ext update` result; a later registry release carrying #38 would supersede
-  # it. gufo-ds41 stays parked: it needs deepseek41flash, still "needs update".
+  # it. gufo-ds41 was un-parked 2026-12-05 once deepseek41flash reached 0.7.0.
   # Each of these five is served by a provider of the lfm3 extension (lfm3,
   # lfm3-vl, lfm3-audio-asr, lfm3-audio-tts, d1) and no lfm3 arch appears in
   # `gufo --version`'s Built extensions list, so the module is their only
