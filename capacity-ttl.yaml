@@ -814,7 +814,16 @@ models:
     # grows by that 10560 to 71000 (rounded up to the next 500, as the sweep
     # does). host_available 123441 -> 84275 across the load and gpu_device_used
     # 38338 agree to inside 1 GiB, the same as the 131072 row.
-    capacities: {mem: 71000}
+    #
+    # 2026-12-06: --speculative mtp turned on (the built-in blk.40 head; see the
+    # flag comment above). The reload reports state_reserved_mib=23320, 2120
+    # above the 21200 this row was composed from - the drafter's state on top of
+    # the KV - so the claim grows by that to 73500. It is the restart's single
+    # load, not a pinned sweep: gpu_device_used 37883 and the host delta 38699
+    # sit inside the 2026-12-04 row's 38338 / 39166, so the head's weights add
+    # no second term here - the state is the whole of it. A clean re-take is
+    # owed before this number is quoted as measured.
+    capacities: {mem: 73500}
     # No traffic history to price this on yet, so it starts where inkling sits:
     # mid-set, leaves before flash-next, keeps the small entries. Raise it when
     # the journal says who actually asks for it (TODO.md §2 is that count).
