@@ -756,6 +756,15 @@ models:
     useModelName: qwen4-35b-a3b
     aliases:
       - Qwen4-35B-A3B
+    # --speculative mtp turns on the model's own multi-token prediction head.
+    # The weights carry it (qwen4exp.nextn_predict_layers = 1; the head tensors
+    # are blk.40.nextn.*), and gufo's ResolveMtpPath auto-detects an embedded
+    # head when --mtp-model is absent, so - unlike flash-next, whose head is a
+    # separate MTP/*.gguf sidecar - no extra file is named here. gufo's
+    # docs/models/qwen4-35b-a3b.md rates this built-in head the recommended one:
+    # 82.1 tok/s with 56% of drafts kept, against the optional separate
+    # MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf's 75.9 / 51%.
+    #
     # --context 262144 at the end of cmd overrides the 131072 in the shared
     # gufo_serve_tail: gufo honours the last repeated flag, the same override
     # run-gufo.sh relies on ("CLI flags come after, so both can override these
@@ -764,6 +773,7 @@ models:
       ${gufo_pod} --env GUFO_MODELS_DIR=/models ${gufo_image} ${gufo_serve_llm}
       ${gufo_sessions} ${gufo_serve_tail}
       --model qwen4-35b-a3b-q4
+      --speculative mtp
       --mmproj /models/qwen4-35b-a3b-q4/mmproj-BF16.gguf
       --served-model-name qwen4-35b-a3b
       --cache-ram-bytes 8589934592
