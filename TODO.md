@@ -9,8 +9,10 @@ Measured 2026-11-22 through 2026-12-04. Three entries were already declared from
 a load before this week: gufo-flash-next 112000 (111.8 GiB), gufo-inkling and
 gufo-ds41 122000, measured 122002 - the first entry found claiming less than it
 costs, and it now declares the measurement (§2). Retaken 2026-12-01 on gufo
-0.7.0 at 122930; that entry declares 123000 and has been parked with its
-module since 2026-12-04 (§14). Four more - the `hipfire-*` set - are composed
+0.7.0 with deepseek41flash 0.5.1 at 122930, declared 123000, parked with its
+module 2026-12-04 (§14); un-parked 2026-12-05 as the module reached 0.7.0, and
+retaken 2026-12-06 at a 121322 peak - the bump is visible in memory - so it now
+declares 121500. Four more - the `hipfire-*` set - are composed
 from the engine's own load lines, which is a different method and says so in
 the entry (section 5). The other ten were claims, and flash-next was
 3.3x under-declared until someone measured it; §1 has the figures. gufo-inkling

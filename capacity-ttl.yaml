@@ -404,7 +404,18 @@ models:
     # measurement. Lowering pools.mem under this claim would make ds41 refuse
     # rather than evict, trading a warm model nobody misses for this entry
     # being unaskable. TODO.md §2.
-    capacities: {mem: 123000}
+    # Retaken 2026-12-06 on deepseek41flash 0.7.0, the module version that
+    # un-parked this entry: base 122228 -> trough 906 = 121322 MiB peak, the
+    # engine's own delta 120733, device 118951, 229.4 s to an answered chat
+    # through the swap. The sweep's FLOOR tripped at that 906 MiB trough and
+    # voided the row, but the load completed and answered, so the peak stands
+    # as the largest instrument. It lands 1608 MiB under the 0.5.1 retake
+    # above, the module bump visible in memory, so the claim moves to 121500.
+    # Read the trough though: 906 MiB is the lowest this entry has left the
+    # box, and it is the decode (host_available 886 at the chat's last token)
+    # not the load that crosses the FLOOR - the load_completed itself sat at
+    # 1414. SwapTotal is 0, so that ~900 MiB margin is the whole buffer.
+    capacities: {mem: 121500}
     evict_cost: 60
     concurrencyLimit: 1
 
