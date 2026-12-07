@@ -318,7 +318,7 @@ Applying a caddy change is `systemctl --user reload caddy`: `ExecReload` is
 *Applying a change* does not bind this unit. It does bind `restart`, which drops
 the listener and then waits out a 300 s grace for connections in flight.
 
-Five things to know before editing `caddy/Caddyfile`, all measured (§15):
+Six things to know before editing `caddy/Caddyfile`, all measured (§15):
 
 - `caddy validate` never binds a socket, so it passes every address mistake in the
   file. Only a start finds them. `caddy fmt` rewrites `{$VAR}` as `${VAR}`.
@@ -336,6 +336,15 @@ Five things to know before editing `caddy/Caddyfile`, all measured (§15):
   :80 and :443, and the failure prints as
   `listening on <the tailnet address>:80: bind: permission denied` — a global-options
   problem wearing a port problem's clothes.
+- `servers { metrics }` is what puts HTTP traffic on the admin endpoint at
+  `localhost:2019/metrics` - durations, time to first byte, in-flight, sizes, by
+  status code. Remove it and the endpoint still answers, with the two reload gauges
+  and the upstream health, so nothing errors: the monitoring scrape succeeds and
+  every traffic panel goes blank (104 series against 2, measured on a throwaway
+  copy). The consumer is `~/strix/monitoring`, which scrapes that address from the
+  host's network namespace - which is also why the admin endpoint must stay on
+  loopback: it is unauthenticated, and it can `/stop` this server or POST it a
+  replacement config.
 - `handle`'s shorthand takes **one** matcher token. `handle /v1 /v1/*` does not
   parse, and the error - `wrong argument count or unexpected line ending after
   '/v1/*'` - is the same one a quoting mistake produces, so it reads as neither. The
