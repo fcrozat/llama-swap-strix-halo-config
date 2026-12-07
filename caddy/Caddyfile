@@ -1,13 +1,29 @@
-# HTTPS front for llama-swap, published on the tailnet only:
+# HTTPS front for the box, published on the tailnet only. One listener, two apps,
+# told apart by the path they are served under:
 #
-#   https://<this node>.ts.net:8081            ->  http://127.0.0.1:8080
+#   https://<this node>.ts.net:8443/llama-swap/*  ->  http://127.0.0.1:8080/*
+#   https://<this node>.ts.net:8443/grafana/*     ->  http://127.0.0.1:3000/grafana/*
+#   https://<this node>.ts.net:8443/              ->  the index below
+#
+# The prefixes are handled differently on purpose, because the two apps are shaped
+# differently (measured, §15):
+#
+#   llama-swap  prefix STRIPPED. It has no base-path setting of any kind, so it has
+#               to see /v1/chat/completions. Its own / redirect is relative
+#               (`Location: ui/`) and its web UI's assets are relative too
+#               (`./assets/…`), so the UI follows the prefix without help - caddy
+#               resolves both against the /llama-swap/ URL the browser is on.
+#   grafana     prefix KEPT. It does have a base-path setting
+#               (GF_SERVER_SERVE_FROM_SUB_PATH) and it needs to see /grafana/ to
+#               agree with it, so nothing is stripped here and the two halves have
+#               to be changed together - see monitoring/grafana/grafana.env.
 #
 # The tracked copy is ~/strix/launchers/caddy/Caddyfile and ~/.config/caddy/Caddyfile
 # is a symlink to it, so editing the file in the repo IS editing the config:
 #
 #   ln -s ~/strix/launchers/caddy/Caddyfile ~/.config/caddy/
 #   caddy validate --adapter caddyfile --config ~/.config/caddy/Caddyfile
-#   systemctl --user reload caddy        # graceful, does not drop a generation
+#   systemctl --user reload caddy        # graceful; touches no engine
 #
 # This node's name and address are NOT in this file. They come from
 # ~/.config/caddy/env (see env.example next to this file), which caddy.service
@@ -20,9 +36,9 @@
 # Why a user unit and not the packaged system one: /usr/lib/systemd/system/
 # caddy.service ships ProtectHome=true, so it cannot read $HOME/.config/caddy at
 # all, and there is no passwordless sudo here to change that or to write /etc.
-# 8081 is above 1024, so nothing in here needs CAP_NET_BIND_SERVICE and the unit
+# 8443 is above 1024, so nothing in here needs CAP_NET_BIND_SERVICE and the unit
 # is rootless like llama-swap.service. The system unit still exists and stays
-# disabled - enabling both makes them fight over :8081.
+# disabled - enabling both makes them fight over :8443.
 #
 # Why cert files rather than the tailscale integration compiled into this build:
 # `caddy list-modules` has tls.get_certificate.tailscale, which would fetch and
@@ -32,10 +48,11 @@
 # Cert files are the documented Caddyfile path, and run-caddy-cert.sh plus
 # caddy-cert.timer keep them current.
 #
-# What this does NOT do: it does not add authentication, and it does not make
-# :8080 private. llama-swap still listens on the wildcard address, so the LAN can
-# reach the engines over plain HTTP exactly as before. The tailnet membership is
-# the access control; the TLS here is for clients that need https, not a wall.
+# What this does NOT do: it does not add authentication, and it does not make the
+# apps private. llama-swap still listens on the wildcard address and grafana is
+# still published on 3000, so the LAN can reach both over plain HTTP as before
+# (grafana now 301s its root paths up to this front; :8080 does not). Tailnet
+# membership is the access control; the TLS here is for clients that need https.
 {
 	# A reload is graceful, but the default wait for in-flight requests is 10 s and
 	# a completion here runs for minutes - the journal carries ~9k-token responses
@@ -51,16 +68,16 @@
 	auto_https disable_redirects
 }
 
-{$TS_FQDN}:8081 {
+{$TS_FQDN}:8443 {
 	# `bind` is what keeps this to the tailscale endpoint. A hostname site address
 	# on its own binds every local address and routes on the Host header, which would
-	# have opened :8081 to the LAN as well and only looked tailnet-shaped. With this
+	# have opened :8443 to the LAN as well and only looked tailnet-shaped. With this
 	# line, `ss -tlnp` shows the tailscale address (100.64.0.0/10) and nothing else,
 	# and the LAN address of the box refuses the connection.
 	#
 	# It has to be the address, not the interface name: caddy sends a bind value to
 	# the resolver, so `bind tailscale0` fails at startup with "listening on
-	# tailscale0:8081: listen tcp: lookup tailscale0 ... no such host" and
+	# tailscale0:8443: listen tcp: lookup tailscale0 ... no such host" and
 	# `%tailscale0` the same way. The port comes from the site address; bind carries
 	# the address only. Retarget with TS_BIND, or refresh the value with
 	# `tailscale ip -4` if this node is ever renumbered - a stale address is a unit
@@ -80,24 +97,86 @@
 	# {$HOME} keeps the account name out of the file, which is what PUBLISHING.md
 	# is about; the user manager exports HOME, so it resolves under systemd as well
 	# as in a shell. Written by run-caddy-cert.sh: 0600 on the key, both owned by
-	# this uid, since the unit runs as this uid.
+	# this uid, since the unit runs as this uid. One certificate for both prefixes:
+	# a certificate is issued for a name, not a name-and-port.
 	tls {$HOME}/.config/caddy/certs/{$TS_FQDN}.crt \
  {$HOME}/.config/caddy/certs/{$TS_FQDN}.key
 
-	reverse_proxy 127.0.0.1:8080 {
-		# Never buffer a response body. /v1/chat/completions streams tokens and
-		# llama-swap's /logs is a stream too; holding the body would deliver a whole
-		# generation at the end instead of as it goes. caddy already turns buffering
-		# off for text/event-stream on its own - this also covers an engine that
-		# answers chunked without that header.
-		flush_interval -1
+	# --- grafana, prefix kept -------------------------------------------------
+	#
+	# handle, not handle_path: grafana is configured to be served from /grafana/
+	# (GF_SERVER_SERVE_FROM_SUB_PATH=true) and checks the incoming path against that.
+	# Stripping it here would leave it answering /grafana/ URLs while being handed
+	# /, which is how a sub-path app 404s everything.
+	#
+	# It is listed first so it wins the /grafana prefix outright. Nothing llama-swap
+	# serves begins with /grafana, so there is nothing to fall through to.
+	handle /grafana* {
+		reverse_proxy 127.0.0.1:3000 {
+			# Grafana Live is a websocket on /grafana/api/live/ws. Caddy upgrades
+			# on its own; the -1 here is for the long-poll queries and for not
+			# holding a stream that is already frames. Proven with a real upgrade
+			# handshake (§15), including over HTTP/2 - see the note at the bottom.
+			flush_interval -1
+		}
+	}
+
+	# --- llama-swap, prefix stripped ------------------------------------------
+	#
+	# Typing the bare prefix is redirected to the UI rather than proxied. It has to
+	# be spelled out: llama-swap answers / with a RELATIVE redirect (`Location: ui/`,
+	# measured on :8080 directly), and once handle_path has stripped the prefix caddy
+	# resolves that against the stripped path - so /llama-swap came back as
+	# `Location: https://<host>:8443/ui/`, which is this site's index page, not the
+	# router. A browser following it silently landed somewhere else. Redirecting the
+	# two bare spellings here costs nothing and ends the guess.
+	#
+	# handle_path = handle + strip_prefix, which is what llama-swap needs: it has no
+	# base-path setting, so the engine must see /v1/…, /api/…, /ui/… unchanged.
+	# handle_path strips the matched prefix, so the browser's
+	# /llama-swap/v1/chat/completions arrives as /v1/chat/completions and
+	# /llama-swap/ui/ arrives as /ui/.
+	@llamaswapbare path /llama-swap /llama-swap/
+	redir @llamaswapbare /llama-swap/ui/ 308
+
+	handle_path /llama-swap* {
+		reverse_proxy 127.0.0.1:8080 {
+			# Never buffer a response body. /v1/chat/completions streams tokens and
+			# llama-swap's /logs is a stream too; holding the body would deliver a
+			# whole generation at the end instead of as it goes. caddy already turns
+			# buffering off for text/event-stream on its own - this also covers an
+			# engine that answers chunked without that header.
+			flush_interval -1
+		}
+	}
+
+	# --- root: which is which --------------------------------------------------
+	#
+	# Deliberately a page and not a redirect to one of the two: both prefixes are
+	# real endpoints now, and a client that typed the host with no path is asking
+	# "what is here?". A redirect would answer that question with a guess.
+	handle {
+		# Single-quoted HTML attributes, not double: inside a Caddyfile quoted string
+		# the parser ends the token at a " it does not expect, and the failure is
+		# reported as "wrong argument count or unexpected line ending after
+		# '/llama-swap/v1'" - a quoting problem dressed as a path problem.
+		header Content-Type "text/html; charset=utf-8"
+		respond "<!doctype html><meta charset=utf-8><title>strix</title><h1>strix</h1><ul><li><a href='/llama-swap/ui/'>llama-swap</a> - router UI, API on /llama-swap/v1<li><a href='/grafana/'>grafana</a> - monitoring dashboards</ul>" 200
 	}
 
 	# Who asked for what, in the journal: `journalctl --user -u caddy`. Worth its
 	# lines because :8080 logs no remote address, and "was there foreign load during
 	# that measurement window?" is a question run-mem-sweep.sh has to be able to
-	# answer about every address of this box, not just loopback.
+	# answer about every address of this box, not just loopback. The path is logged,
+	# so the two upstreams are told apart by their prefixes.
 	log {
 		format console
 	}
 }
+
+# One instrument to remember about this front: a websocket handshake through it
+# over HTTP/2 answers 400 Bad Request, and over HTTP/1.1 answers 101 Switching
+# Protocols (measured against grafana, both through the front and straight to
+# :3000). That is RFC 8441 - WebSocket over HTTP/2 needs the extended CONNECT
+# method, which curl does not send - so a 400 from `curl --http2` here is the
+# instrument, not the front. Do not "fix" it by disabling h2.

@@ -1996,6 +1996,46 @@ the last second, not across eight.
 - Whether to keep `100.64.0.0/10` addresses out of prose too, or just names, is a
   §3 audit decision. This section keeps neither the name nor the address.
 
+### Addendum: one listener, two prefixes, and grafana joining it (2026-12-07)
+
+The listener moved 8081 -> 8443 and the site stopped being llama-swap-only:
+`/llama-swap/*` to the router, `/grafana/*` to grafana, `/` an index of the two. Every
+8081 measurement above was taken on the original single-app listener and stands as
+taken; `ss -tlnp` now shows the tailnet address on 8443 and nothing else.
+
+The prefixes are handled differently because the two apps are shaped differently:
+
+| prefix | directive | the app's own setting | what the wrong choice does |
+| --- | --- | --- | --- |
+| `/llama-swap` | `handle_path` (strip) | none exists | keeping it hands the engine `/llama-swap/v1/…` - 404 |
+| `/grafana` | `handle` (keep) | `GF_SERVER_SERVE_FROM_SUB_PATH=true` | stripping serves `/` to an app checking `/grafana/` - 404 |
+
+- llama-swap's own redirect from `/` is **relative** (`Location: ui/`, measured
+  straight on `:8080`). Through `handle_path` caddy resolves it against the stripped
+  path, so `/llama-swap` came back as `https://<host>:8443/ui/` - this site's index,
+  not the router - and a browser followed it without complaint. Hence the explicit
+  `redir @llamaswapbare /llama-swap/ui/ 308`: the two bare spellings are answered
+  here instead of being proxied and guessed.
+- Grafana Live's websocket upgrades through the front: `101 Switching Protocols`
+  over HTTP/1.1, re-taken after the prefix change. Over HTTP/2 the same handshake is
+  400 Bad Request - RFC 8441, WebSocket over h2 wants extended CONNECT, which curl
+  does not send - and `:3000` answers identically, so the 400 is the instrument and
+  not the front. Do not disable h2 to make it go away.
+- Live through the front, both upstreams, key included: `/` 200 `text/html`;
+  `/llama-swap` 308 to `/llama-swap/ui/`; `/llama-swap/health` 200;
+  `/llama-swap/v1/models` 401, then 200 / 11426 B with a Bearer; `/llama-swap/ui/`
+  200 / 1227 B with Basic; `/grafana/` and `/grafana/api/health` 200; h1 upgrade 101;
+  and 0 `capacity:` lines afterwards with flash-next still the only resident. The
+  completion figure in *What is proven* above was taken before the prefix existed;
+  this paragraph is the two-prefix state, and no inference was re-run for it.
+- `grace_period 5m` in the global block, because the default wait for in-flight
+  requests is 10 s and a completion here runs for minutes - that is how a certificate
+  reload would answer a live generation with a cut connection. It also bounds a
+  stop, which is why `TimeoutStopSec` in caddy.service is larger than it looks.
+- The access log earns its lines: `:8080` records no remote address, so "was there
+  foreign load during that measurement window?" is answerable about 8443 only from
+  caddy's own journal. Paths are logged, so the two upstreams stay told apart.
+
 ## 16. `:8080` answers only to a key now, and where that cost real measurement
 
 The reason is the same one as §15, but on the half caddy cannot reach: `LISTEN=:8080`
@@ -2087,16 +2127,17 @@ to buy nothing.
   restart - but a wrong value ends this session mid-turn, so the order is: write it,
   prove that exact string against `/v1/models`, only then restart the router.
 
-### Left open
-
-- No browser has driven `/ui/` since the key went on, over 8081 or over 8080. The
-  expected shape is a Basic prompt, and llama-swap refuses *cross-site* Basic with
-  403 by design, so a web app on another origin needs Bearer. If the webui misbehaves
-  that is the first thing to distinguish from a caddy problem - and §15's note about
-  `--secure=false` / `--backend-same-origin` now applies to a keyed router too.
-- caddy forwards the header and injects nothing, which is the point: the first
-  tailnet client will 401 and may read that as TLS being broken. A human-facing
-  "put the key in your client" note belongs wherever those clients get configured.
+- No **browser** has driven `/ui/` since the key went on. The curl half is answered:
+  `/llama-swap/ui/` through the TLS front returns 200 to `curl -u x:<key>`, so the
+  prompt itself is not the obstacle. What remains untested is llama-swap's 403 on
+  *cross-site* Basic - the thing a browser on another origin runs into - and §15's
+  note about `--secure=false` / `--backend-same-origin` now applies to a keyed router
+  too.
+- caddy forwards the header and injects nothing, which is the point, and this is now
+  measured through it: `/llama-swap/v1/models` answers 401 over TLS with no
+  credential and 200 with a Bearer. The first tailnet client to break will read that
+  as TLS being broken. A human-facing "put the key in your client" note belongs
+  wherever those clients get configured.
 - Rotation has never been exercised end to end: two keys in the list, move one
   client, drop the first. The docs say keys are equivalent with no per-key
   permissions or rate limits, which is untested here.
