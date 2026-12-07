@@ -810,14 +810,20 @@ models:
       # Qwen4-35B-A3B, and default. `-validate` refuses a duplicate alias
       # ("duplicate alias %s found in model:"), so it cannot shadow one.
       - default
-    # --speculative mtp turns on the model's own multi-token prediction head.
-    # The weights carry it (qwen4exp.nextn_predict_layers = 1; the head tensors
-    # are blk.40.nextn.*), and gufo's ResolveMtpPath auto-detects an embedded
-    # head when --mtp-model is absent, so - unlike flash-next, whose head is a
-    # separate MTP/*.gguf sidecar - no extra file is named here. gufo's
-    # docs/models/qwen4-35b-a3b.md rates this built-in head the recommended one:
-    # 82.1 tok/s with 56% of drafts kept, against the optional separate
-    # MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf's 75.9 / 51%.
+    # --speculative mtp, with --mtp-model naming an external sidecar since
+    # 2026-12-07: unsloth/Qwen4-35B-A3B-GGUF's MTP/mtp-Qwen4-35B-A3B-Q5_K.gguf
+    # (rev 36b23cec84baac33888468e2a2852c4db11593c1, 1685523936 bytes), kept
+    # in a repo-mirror directory the way flash-next keeps its own MTP sidecar -
+    # ${dir}/Qwen4-35B-A3B-GGUF/MTP/ - so the store-pinned qwen4-35b-a3b-q4/
+    # stays untouched. The file's header says general.architecture qwen4exp and
+    # carries qwen4exp.nextn_predict_layers, the same head family the main
+    # file's blk.40.nextn.* tensors carry. Before this, --mtp-model was absent
+    # and gufo's ResolveMtpPath auto-detected that embedded head; gufo's
+    # docs/models/qwen4-35b-a3b.md rates the built-in the recommended one -
+    # 82.1 tok/s with 56% of drafts kept, against the optional separate Q8_0
+    # sidecar's 75.9 / 51% - and Q5_K has no figure from gufo's docs nor from
+    # this box, so the draft rates in the journal belong to the built-in head
+    # until requests say otherwise.
     #
     # --context 262144 at the end of cmd overrides the 131072 in the shared
     # gufo_serve_tail: gufo honours the last repeated flag, the same override
@@ -828,6 +834,7 @@ models:
       ${gufo_sessions} ${gufo_serve_tail}
       --model qwen4-35b-a3b-q4
       --speculative mtp
+      --mtp-model /models/Qwen4-35B-A3B-GGUF/MTP/mtp-Qwen4-35B-A3B-Q5_K.gguf
       --mmproj /models/qwen4-35b-a3b-q4/mmproj-BF16.gguf
       --served-model-name qwen4-35b-a3b
       --cache-ram-bytes 8589934592
@@ -877,7 +884,21 @@ models:
     # sit inside the 2026-12-04 row's 38338 / 39166, so the head's weights add
     # no second term here - the state is the whole of it. A clean re-take is
     # owed before this number is quoted as measured.
-    capacities: {mem: 73500}
+    #
+    # 2026-12-07: the drafter moved to the external Q5_K sidecar (comment
+    # above). The built-in head's weights live inside the main GGUF and the
+    # 12-06 reload showed them adding no second term, but the sidecar is a
+    # separate 1607 MiB file the drafter must hold resident, so the claim
+    # grows by that: 73500 + 1607 = 75107, rounded up to 75500 the way the
+    # sweep rounds. The restart that applied it reported state_reserved_mib
+    # 23320 - the built-in head's figure exactly - so the file's weights are
+    # the one term this row adds and the state assumption held; still one
+    # load's word, not a pinned sweep, and the clean re-take is owed as it
+    # has been since 12-06. What the external head has served since is one
+    # other session's uncontrolled requests: acceptance 74.3-76.3%, decode
+    # 95.8-96.7 tok/s, against the built-in era's 63-71% and 74-86 - a
+    # different drafter, not yet a measurement.
+    capacities: {mem: 75500}
     # No traffic history to price this on yet, so it starts where inkling sits:
     # mid-set, leaves before flash-next, keeps the small entries. Raise it when
     # the journal says who actually asks for it (TODO.md §2 is that count).
