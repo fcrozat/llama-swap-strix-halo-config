@@ -1835,3 +1835,163 @@ pointed at an entry the file did not contain. They are restored as comments,
 byte-identical to what was removed (`f144015`). The weights stay on disk meanwhile - three
 converts of DeepSeek-V4-Flash and the LFM2.5/LFM3 audio weights - because a
 later runner is then a config edit away rather than another re-download.
+
+## 15. Caddy fronts the tailnet on 8081; `:8080` is unchanged
+
+Asked for on 2026-12-07: HTTPS to llama-swap over the tailscale endpoint on 8081,
+configuration under `~/.config/caddy`. Caddy came from the distro
+(`transactional-update pkg install caddy` - 2.11.3, `/usr/bin/caddy`) because `/`
+here is a read-only btrfs snapshot and nothing installs without it. Five files, the
+first four symlinked into `~/.config` the way `llama-swap.service` is:
+
+    caddy/Caddyfile      -> ~/.config/caddy/Caddyfile
+    caddy.service        -> ~/.config/systemd/user/caddy.service
+    caddy-cert.service   -> ~/.config/systemd/user/caddy-cert.service
+    caddy-cert.timer     -> ~/.config/systemd/user/caddy-cert.timer
+    caddy/env.example    (copied by hand to ~/.config/caddy/env)
+
+**Nothing here touches llama-swap.** No restart, no config write, and `ss` still
+shows llama-swap on `*:8080`. The front is *additive, not enforcing*: anything that
+can route to the box still reaches the router in the clear exactly as before.
+Making 8081 the only way in is a `LISTEN=127.0.0.1:8080` drop-in and the restart
+that comes with it, and two things have to be priced before that - the prometheus
+scrape of `host.containers.internal:8080` and the `tailscale serve` already on
+`:8787`.
+
+8081 rather than 443 because `ip_unprivileged_port_start=1024`, so a rootless unit
+cannot bind 443 without a host sysctl; 8081 needed nothing. 443 was in fact free.
+`:8787` is *not* free the way it looked: `tailscale serve status` reports a static
+directory mounted at `/` there - not the engine, but a second tailnet listener.
+Read `tailscale serve status` before concluding anything about tailnet ports.
+
+### The node's name is not in the repo, and that changed the design
+
+`git grep` over all 101 commits returns 0 hits for the ts.net name and 0 for this
+node's tailnet address, and this work was about to add both to five files. The only
+identity in the history is the author handle, which AGENTS.md keeps deliberately, and
+the tree is meant to be cloned by strangers (§3). A tailscale name is the name of
+someone's private network, so it went where the account name goes: out of the blobs.
+`~/.config/caddy/env` holds `TS_FQDN` and `TS_BIND`, `caddy.service` reads it with
+`EnvironmentFile=` and no `-` prefix so a clone fails loudly, and the Caddyfile says
+`{$TS_FQDN}:8081`, `bind {$TS_BIND}`, `tls …/{$TS_FQDN}.crt`.
+
+That is not just tidiness - the shape of the config changed what a mistake does, and
+the mistake is not the intuitive one:
+
+    TS_FQDN= TS_BIND=            caddy validate  ->  "Valid configuration"
+    …started with either empty   ->  no http server provisioned at all
+                                      ss: no listener; log: "serving initial
+                                      configuration" then a clean shutdown
+    systemd-run with TS_BIND=    ->  ExecStartPre guard exits 1, unit fails
+
+An unset placeholder substitutes to nothing without a word, so `validate` blesses
+it, and the server that starts serves *nothing* while the unit reports active. A
+front that is quietly dead is worse than one that fails, so there is an
+`ExecStartPre` testing both values non-empty. Both directions were run under
+systemd, not reasoned about.
+
+### The certificate
+
+`tailscale cert <this node>.ts.net` speaks ACME at `https://acme.tailscale.com/` and
+prints a CA fingerprint (`E87C…C40A`) that its own help calls a test CA. The leaf it
+wrote however presents as `issuer=C=US, O=Let's Encrypt, CN=YE2`, and `curl` verifies
+it against the distro trust store with no `--cacert` and no `-k`
+(`ssl_verify_result=0`). So the fingerprint and the issuer do not tell the same story,
+and that is unresolved. Operationally one property matters and it holds: **a client
+that trusts the tailnet needs no CA file from this box.** 4096-bit RSA, a 4698-byte
+PEM of four certificates, `notAfter=Mar 6 17:49:12 2027` for a pair minted
+2026-12-06 - 90 days.
+
+`--min-validity 336h` is what makes a daily timer free: with 89 days left,
+`tailscale cert` hands back the pair tailscale already holds rather than ordering
+again, which `run-caddy-cert.sh` detects by comparing bytes and prints as
+`unchanged`. `DRY_RUN=true` stops after minting into a temp dir and proves the pair
+against itself - the public half of the key and the public half of the cert are the
+same number, and the SAN is the name asked for - touching neither the live files nor
+caddy. That is also the check for "has the admin console got HTTPS enabled for this
+tailnet yet", which is a precondition: without it `tailscale cert` says
+`no HTTPS certificate available for that domain` and the script exits non-zero.
+
+### Four things this build does that the documentation does not prepare you for
+
+All found by starting the server, because **`caddy validate` never binds a socket** -
+it passed every one of them:
+
+- `bind tailscale0` is not supported. Caddy hands the bind value to the resolver:
+  `listen tcp: lookup tailscale0 on 127.0.0.53:53: name or service not known`.
+  `%tailscale0` fails too (`%` is a zone id, for link-local IPv6), and `getent
+  ahostsv4 tailscale0` is empty, so the interface name cannot be resolved here at
+  all. The address goes in the file.
+- A hostname site address alone binds *every* local address and routes on the
+  `Host` header. The `bind` line is therefore load-bearing, not decoration: without
+  it 8081 is a LAN port that happens to answer to the tailnet name.
+- An address *with a port* in `bind` is ignored - the port comes from the site
+  address - and if it is the only form of the address, and `auto_https
+  disable_redirects` is missing, caddy reaches for 80 and 443. The failure then reads
+  `listening on <the tailnet address>:80: bind: permission denied`, which reads as a
+  port problem and is a global-options problem. `auto_https disable_redirects` is in
+  the file for both halves of that: a rootless unit cannot bind :80/:443, and a root
+  redirect to `https://…:8081` is not wanted by API clients.
+- `caddy fmt` rewrites `{$VAR}` as `${VAR}`. Harmless; expect the spelling.
+
+Two SELinux findings, measured against this user unit rather than assumed. The
+*system* unit the package ships is unconfined; a user unit is not, and gets
+`caddy_t`, which is denied on its own runtime socket and on the symlinked config:
+
+    avc: denied { getattr } comm="caddy" path="…/caddy/admin.sock"
+        scontext=…caddy_t… tcontext=…unconfined_service_t… class=file
+    avc: denied { getattr } comm="caddy" path="…caddy/Caddyfile"
+        scontext=…caddy_t… tcontext=…user_home_t… class=lnk_file
+
+The labels are already correct and `restorecon` moves nothing, so it is a domain
+problem, not a labelling one; the unit ships `--security-opt label=disable`, which is
+what the package's own unit effectively runs under. Separately
+`ProtectHome=read-only` looked like free hardening and is not: it hides the target of
+the symlinked config from the `readlink -f` in `run-caddy-cert.sh`, and the renewal
+died with `readlink: cannot readlink …/Caddyfile: Permission denied`.
+`ProtectHome=no` is a measured requirement.
+
+### What is proven
+
+| Check | Result |
+|---|---|
+| Bound address | the tailnet address on 8081 (a `100.64.0.0/10` address) and nothing else; the box's LAN address refuses the connection |
+| TLS | verified against the system trust store, no `-k`, HTTP/2 negotiated |
+| Leaf presented | `CN=<this node>.ts.net`, issuer LE `YE2` |
+| Router metadata over TLS | `/v1/models` 200 with 34 ids, `/health` 200 `OK`, `/api/version` → `v277 1112737` |
+| Cleartext to the TLS port | `400` "client sent an HTTP request to an HTTPS server" |
+| Tokens stream, not buffered | 301 chunks arriving across 8 distinct seconds, 0 `capacity:` lines |
+| Reload, not restart | `systemctl --user reload caddy` → active, `/v1/models` 200, 0 error lines |
+| Renewal unit | exits 0, prints `unchanged`, does **not** reload caddy (0 reload lines) |
+| `DRY_RUN=true` | pair matches its own key, SAN is the name asked for, nothing written |
+| Missing/empty env file | missing: unit fails; empty value: `ExecStartPre` exits 1 |
+| Access log | journald records `remote_ip`, `uri`, `status`, `duration` per request |
+
+The streaming row is the one worth reading twice, because the first two attempts at
+it were wrong. `/logs` looks like a stream and is not: `Content-Type: text/plain`,
+`duration 0.0004s` - a snapshot, which is why "identical bytes through the proxy"
+proved nothing about buffering. And the first real attempt asked for
+`Qwen4-35B-A3B` while `gufo-flash-next` was warm, which cost a double swap -
+`capacity: model=gufo-qwen4-35b-a3b evict=[gufo-flash-next]`, then the reverse 30 s
+later when live traffic came back for its own model. The front changes nothing about
+*Measuring without other clients in the sample*: read what is resident, then ask for
+that. The 301-chunk figure is against the resident model at 300 tokens with 0
+`capacity:` lines afterwards - and a buffered proxy would have delivered all 301 in
+the last second, not across eight.
+
+### Left open
+
+- **The changed-half of renewal has never run.** `unchanged` is proven; the branch
+  that installs a new pair and reloads first fires around 2027-02-20, 14 days before
+  expiry. The reload mechanism works and waits out a 300 s grace, which is the
+  mechanism, not the event.
+- **`--secure=false` and `--backend-same-origin` are untouched.** The distro's
+  llama-swap runs without them, so the webui's behaviour behind a proxy - what those
+  flags exist for upstream - has not been asked of this box. If the webui misbehaves
+  over 8081, that is the first place to look.
+- **caddy advertises `Alt-Svc: h3=":8081"`** and no QUIC client has tried it over the
+  tailnet.
+- The only client so far is `curl` on this box with `--resolve`. Another tailnet node
+  with its own trust store is the check that the tailnet part really works.
+- Whether to keep `100.64.0.0/10` addresses out of prose too, or just names, is a
+  §3 audit decision. This section keeps neither the name nor the address.

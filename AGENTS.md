@@ -279,6 +279,61 @@ so out loud when it refuses one (`24753 MiB free at 13:33`), with a guard that
 stops a reloaded `ls-*` container for the length of the probe rather than letting
 both land.
 
+## Serving the tailnet on 8081
+
+Caddy (distro package, 2.11.3) fronts llama-swap for tailnet clients at
+`https://<node>.ts.net:8081`. It is **additive**: llama-swap still listens on
+`*:8080` in the clear, so this adds a TLS path and takes nothing away, and no
+change to caddy justifies a llama-swap restart. The node's name and address are not
+in the repo: `~/.config/caddy/env` (from `caddy/env.example`) supplies `TS_FQDN` and
+`TS_BIND`, the unit reads it with `EnvironmentFile=` and no `-` prefix, and the site
+binds `{$TS_BIND}` — an address, not the interface name, which this build cannot
+resolve. A ts.net name is a private network's name, so it belongs with the account
+name: out of the blobs (§15).
+
+Applying a caddy change is `systemctl --user reload caddy`: `ExecReload` is
+`caddy reload`, no listener closes and no engine is touched, so the etiquette of
+*Applying a change* does not bind this unit. It does bind `restart`, which drops
+the listener and then waits out a 300 s grace for connections in flight.
+
+Three things to know before editing `caddy/Caddyfile`, all measured (§15):
+
+- `caddy validate` never binds a socket, so it passes every address mistake in the
+  file. Only a start finds them. `caddy fmt` rewrites `{$VAR}` as `${VAR}`.
+- `bind tailscale0` fails — the bind value goes to the resolver, and `getent
+  ahostsv4 tailscale0` is empty. The tailnet IP is in the file; `tailscale ip -4`
+  refreshes it, and a stale address is a unit that will not start rather than a
+  server quietly open on the wrong interface. A hostname site address on its own
+  binds every local address, so the `bind` line is what keeps 8081 off the LAN.
+- An **empty** placeholder is not caught by an absent file and does not fail:
+  substitution yields nothing, `validate` says "Valid configuration", and the server
+  that starts provisions no http listener at all — unit active, no error, nothing
+  served. `ExecStartPre` therefore tests both values non-empty. Check `ss -tlnp`,
+  never `is-active`, when asking whether this front is up.
+- Without `auto_https disable_redirects` a hostname site makes caddy reach for
+  :80 and :443, and the failure prints as
+  `listening on <the tailnet address>:80: bind: permission denied` — a global-options
+  problem wearing a port problem's clothes.
+
+`ProtectHome=no` and `--security-opt label=disable` are requirements, not
+sloppiness. The package's own unit runs unconfined; a user unit does not, and runs
+as `caddy_t`, which is denied `getattr` on its own admin.sock and on the symlinked
+config (labels already correct — `restorecon` moves nothing, so it is a domain
+problem). And `ProtectHome=read-only` hides the symlinked config's target from the
+`readlink -f` that `run-caddy-cert.sh` uses, so the renewal dies there.
+
+Cert: `tailscale cert` under the tailscale CA, ~90 d. `caddy-cert.timer` runs it
+daily with `--min-validity 336h` — which returns the cached pair until 14 days
+remain — writes `~/.config/caddy/certs/` (key `0600`, never in this repo) and
+reloads only when the bytes changed. `DRY_RUN=true ./run-caddy-cert.sh` mints into a
+temp dir and proves the pair against itself — cert and key public halves are the same
+number, SAN is the name asked for — touching neither the live files nor caddy; it is
+also how to check the admin console has HTTPS enabled for the tailnet at all. The
+name comes from `TS_FQDN` in that same env file, so a clone without one fails with a
+sentence instead of issuing for the wrong host. A request to 8081 is a request to llama-swap: the
+resident-model rule in *Measuring without other clients in the sample* applies
+unchanged, and ignoring it costs a swap through this front as fast as through 8080.
+
 ## Engines and their flag sets
 
 Run macros differ in ports and mount sets enough that a new entry must copy its

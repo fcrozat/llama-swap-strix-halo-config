@@ -1,0 +1,103 @@
+# HTTPS front for llama-swap, published on the tailnet only:
+#
+#   https://<this node>.ts.net:8081            ->  http://127.0.0.1:8080
+#
+# The tracked copy is ~/strix/launchers/caddy/Caddyfile and ~/.config/caddy/Caddyfile
+# is a symlink to it, so editing the file in the repo IS editing the config:
+#
+#   ln -s ~/strix/launchers/caddy/Caddyfile ~/.config/caddy/
+#   caddy validate --adapter caddyfile --config ~/.config/caddy/Caddyfile
+#   systemctl --user reload caddy        # graceful, does not drop a generation
+#
+# This node's name and address are NOT in this file. They come from
+# ~/.config/caddy/env (see env.example next to this file), which caddy.service
+# reads with EnvironmentFile= and which stays on the box: a ts.net name is the name
+# of someone's private network, so it has no more business in a published tree than
+# an account name does. TS_FQDN is `tailscale fqdn` - the only name the tailnet CA
+# will issue for, so the site name, the certificate SAN and what clients type are
+# one string - and TS_BIND is `tailscale ip -4`.
+#
+# Why a user unit and not the packaged system one: /usr/lib/systemd/system/
+# caddy.service ships ProtectHome=true, so it cannot read $HOME/.config/caddy at
+# all, and there is no passwordless sudo here to change that or to write /etc.
+# 8081 is above 1024, so nothing in here needs CAP_NET_BIND_SERVICE and the unit
+# is rootless like llama-swap.service. The system unit still exists and stays
+# disabled - enabling both makes them fight over :8081.
+#
+# Why cert files rather than the tailscale integration compiled into this build:
+# `caddy list-modules` has tls.get_certificate.tailscale, which would fetch and
+# renew through tailscaled with no timer at all, but the Caddyfile parser does not
+# know it - `tls tailscale` is refused with "single argument must either be
+# 'internal', 'force_automate', or an email address" - so it needs a JSON config.
+# Cert files are the documented Caddyfile path, and run-caddy-cert.sh plus
+# caddy-cert.timer keep them current.
+#
+# What this does NOT do: it does not add authentication, and it does not make
+# :8080 private. llama-swap still listens on the wildcard address, so the LAN can
+# reach the engines over plain HTTP exactly as before. The tailnet membership is
+# the access control; the TLS here is for clients that need https, not a wall.
+{
+	# A reload is graceful, but the default wait for in-flight requests is 10 s and
+	# a completion here runs for minutes - the journal carries ~9k-token responses
+	# on qwen4. Ten seconds is how a certificate reload would answer a live
+	# generation with a cut connection, so the wait is raised past the longest
+	# generation anyone is going to ask this box for. It also bounds a stop, which
+	# is why TimeoutStopSec in caddy.service is larger than it looks.
+	grace_period 5m
+
+	# No ACME, so no email. tailscaled mints the ts.net certificate
+	# (run-caddy-cert.sh); Caddy only reads the pair. Redirects are switched off
+	# rather than left to bind :80, which a rootless unit cannot do anyway.
+	auto_https disable_redirects
+}
+
+{$TS_FQDN}:8081 {
+	# `bind` is what keeps this to the tailscale endpoint. A hostname site address
+	# on its own binds every local address and routes on the Host header, which would
+	# have opened :8081 to the LAN as well and only looked tailnet-shaped. With this
+	# line, `ss -tlnp` shows the tailscale address (100.64.0.0/10) and nothing else,
+	# and the LAN address of the box refuses the connection.
+	#
+	# It has to be the address, not the interface name: caddy sends a bind value to
+	# the resolver, so `bind tailscale0` fails at startup with "listening on
+	# tailscale0:8081: listen tcp: lookup tailscale0 ... no such host" and
+	# `%tailscale0` the same way. The port comes from the site address; bind carries
+	# the address only. Retarget with TS_BIND, or refresh the value with
+	# `tailscale ip -4` if this node is ever renumbered - a stale address is a unit
+	# that will not start, not a server quietly open on the wrong interface.
+	#
+	# Two ghosts to skip when this reads as broken: without auto_https
+	# disable_redirects above, a hostname site makes caddy reach for :80 and :443 and
+	# the failure prints as "listening on <this address>:80: bind: permission
+	# denied", which looks like a port problem and is not one. And `caddy validate`
+	# never binds, so it passes every address mistake in this file - only a start
+	# reveals them.
+	#
+	# If tailscale0 is not up yet when this starts, bind fails and Restart= lands it
+	# a few seconds later.
+	bind {$TS_BIND}
+
+	# {$HOME} keeps the account name out of the file, which is what PUBLISHING.md
+	# is about; the user manager exports HOME, so it resolves under systemd as well
+	# as in a shell. Written by run-caddy-cert.sh: 0600 on the key, both owned by
+	# this uid, since the unit runs as this uid.
+	tls {$HOME}/.config/caddy/certs/{$TS_FQDN}.crt \
+ {$HOME}/.config/caddy/certs/{$TS_FQDN}.key
+
+	reverse_proxy 127.0.0.1:8080 {
+		# Never buffer a response body. /v1/chat/completions streams tokens and
+		# llama-swap's /logs is a stream too; holding the body would deliver a whole
+		# generation at the end instead of as it goes. caddy already turns buffering
+		# off for text/event-stream on its own - this also covers an engine that
+		# answers chunked without that header.
+		flush_interval -1
+	}
+
+	# Who asked for what, in the journal: `journalctl --user -u caddy`. Worth its
+	# lines because :8080 logs no remote address, and "was there foreign load during
+	# that measurement window?" is a question run-mem-sweep.sh has to be able to
+	# answer about every address of this box, not just loopback.
+	log {
+		format console
+	}
+}

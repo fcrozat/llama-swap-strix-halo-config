@@ -1,0 +1,29 @@
+# Daily look at the certificate caddy serves on :8081.
+#
+# Daily, and cheap: the check is what `tailscale cert --min-validity 336h` answers
+# from its own state while 14 days of validity remain, so this does not reach the
+# CA and cannot trip a rate limit. It re-issues roughly every 90 days; the cert
+# that was current when this was written runs to 2027-03-06, so expect the first
+# real renewal around 2027-02-20.
+#
+#   systemctl --user list-timers caddy-cert.timer   # when it will next fire
+#   systemctl --user start caddy-cert.service       # run it now
+#
+# Persistent=true matters on a box that is not always on: without it, a machine
+# asleep or off across its slots renews nothing until the next calendar hit, and a
+# cert is only 90 days wide.
+#
+# 04:37 rather than a round hour so it does not line up with anything else on the
+# tailnet, though the only visible effect is one graceful reload a quarter.
+
+[Unit]
+Description=Daily check of the tailnet TLS certificate on 8081
+
+[Timer]
+OnCalendar=*-*-* 04:37:00
+RandomizedDelaySec=20m
+Persistent=true
+Unit=caddy-cert.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,73 @@
+# caddy as the HTTPS front for llama-swap, on the tailnet only:
+# https://<this node>.ts.net:8081 -> http://127.0.0.1:8080
+#
+# The name and the bind address come from ~/.config/caddy/env (caddy/env.example),
+# which stays on the box; see the EnvironmentFile= line below.
+#
+# The tracked copy at ~/strix/launchers/caddy.service is the source of truth and
+# the unit path below is a symlink to it, so editing the file in the repo IS
+# editing the service:
+#   ln -s ~/strix/launchers/caddy.service ~/strix/launchers/caddy-cert.service \
+#         ~/strix/launchers/caddy-cert.timer ~/.config/systemd/user/
+#   ln -s ~/strix/launchers/caddy/Caddyfile ~/.config/caddy/
+#   systemctl --user daemon-reload
+# Validate with: systemd-analyze --user verify caddy.service
+# Check the config without touching the running server:
+#   caddy validate --adapter caddyfile --config ~/.config/caddy/Caddyfile
+#
+# This is additive: caddy does not touch llama-swap.service, so starting it needs
+# no window and interrupts nothing. Applying an edit to the Caddyfile is
+# `systemctl --user reload caddy`, which is graceful and waits grace_period (5m)
+# for in-flight generations - reload between requests anyway, but unlike
+# llama-swap it does not have to be.
+#
+# Deliberately NOT hardened with ProtectHome=true, which is what the packaged
+# system unit at /usr/lib/systemd/system/caddy.service sets: this config and its
+# certificate live under $HOME, so ProtectHome would leave caddy unable to read
+# either. The system unit also cannot be the one that runs here, because applying
+# it would need the root password this box does not hand out. 8081 is above 1024,
+# so no CAP_NET_BIND_SERVICE either - that is what makes the rootless shape
+# possible at all. Keep the system unit disabled; both up means a port fight.
+
+[Unit]
+Description=caddy HTTPS front for llama-swap on the tailnet (8081 -> 8080)
+Documentation=https://caddyserver.com/docs/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# TS_FQDN and TS_BIND, which the Caddyfile expands into the site name, the
+# certificate paths and the bind address. No `-` prefix: an absent file fails the
+# unit. The file is 0600 and outside the repo because a ts.net name is the name of
+# someone's private network.
+EnvironmentFile=%h/.config/caddy/env
+# An empty value is NOT caught by an absent file, and what it does is worse than a
+# failure: caddy substitutes silently, so `caddy validate` prints "Valid
+# configuration" with both placeholders unset, and starting it provisions no http
+# server at all - the unit goes active, logs no error, and serves nothing (measured
+# both ways: `caddy adapt` reports no servers, `ss` shows no listener, the log runs
+# from "serving initial configuration" to a clean shutdown with nothing between).
+# A front that is quietly dead is the failure this unit must not be able to have, so
+# the values are checked before the server is asked to start.
+ExecStartPre=/bin/sh -c 'test -n "$TS_FQDN" && test -n "$TS_BIND" || { echo "~/.config/caddy/env must set both TS_FQDN and TS_BIND" >&2; exit 1; }'
+# {$HOME} in the Caddyfile is what resolves the certificate paths; the user manager
+# exports HOME (/run/user/1000/systemd/environment), so it is set here too and is
+# not hardcoded into the unit.
+ExecStart=/usr/bin/caddy run --adapter caddyfile --config %h/.config/caddy/Caddyfile --environ
+# --force because the Caddyfile text has not changed when only the certificate
+# has, and reload skips a config it recognises as the same.
+ExecReload=/usr/bin/caddy reload --adapter caddyfile --config %h/.config/caddy/Caddyfile --force
+Restart=on-failure
+# the bind address is the tailnet IP, so tailscaled has to have brought tailscale0
+# up before this can bind; starting first is normal and this retry is what lands it
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+# grace_period 5m in the Caddyfile is what a graceful stop waits on; give it room
+# plus the slack to log, or systemd sends SIGKILL through the middle of it
+TimeoutStopSec=360
+
+[Install]
+WantedBy=default.target

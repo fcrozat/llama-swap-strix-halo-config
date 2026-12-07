@@ -1,0 +1,19 @@
+# One renewal of the tailnet certificate caddy serves on :8081. Started by
+# caddy-cert.timer, safe to start by hand: systemctl --user start caddy-cert
+#
+# run-caddy-cert.sh does the deciding - `tailscale cert --min-validity 336h`
+# returns the certificate tailscaled already holds while 14 days of validity
+# remain, so this fires daily and only writes files, and only reloads caddy, on
+# the roughly quarterly day the pair actually changes.
+#
+# It reloads rather than restarts, so a renewal never drops a live generation.
+# If the tailnet's HTTPS certificate is switched off in the admin console this
+# fails, and caddy keeps serving the certificate it already has until that expires.
+
+[Unit]
+Description=Renew the tailnet TLS certificate caddy serves on 8081
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/strix/launchers/run-caddy-cert.sh

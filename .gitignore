@@ -26,3 +26,14 @@
 # a working session's probe output and sometimes its absolute paths, which is the
 # surface PUBLISHING.md keeps personal; what outlives the task is in TODO.md.
 plan/
+
+# TLS material and node identity for the 8081 front (§15). The live copies are under
+# ~/.config/caddy/ precisely so that they are not here; these lines are the fence,
+# not the house. A committed private key is a private key that has to be rotated,
+# and a committed ts.net name is the name of someone's private network - so the repo
+# carries caddy/env.example instead, and PUBLISHING.md keeps this history cloneable.
+caddy/env
+caddy/certs/
+*.key
+*.pem
+*.crt
