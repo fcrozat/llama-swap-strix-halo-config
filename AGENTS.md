@@ -288,12 +288,13 @@ both land.
 
 ## Serving the tailnet on 8443
 
-Caddy (distro package, 2.11.3) fronts two apps for tailnet clients on one
+Caddy (distro package, 2.11.4) fronts two apps for tailnet clients on one
 listener, `https://<node>.ts.net:8443`: `/llama-swap/*` strips its prefix and goes
 to `127.0.0.1:8080`, `/grafana/*` keeps its prefix and goes to `127.0.0.1:3000`,
-and `/` answers an index of those two instead of redirecting to a guess. Strip
-versus keep is the apps' decision, not taste: llama-swap has no base-path setting,
-so the engine must see `/v1/…` whole, while grafana is configured with
+`/v1/*` goes to `127.0.0.1:8080` with nothing to strip, and `/` answers an index of
+those two instead of redirecting to a guess. Strip versus keep is the apps'
+decision, not taste: llama-swap has no base-path setting, so the engine must see
+`/v1/…` whole, while grafana is configured with
 `GF_SERVER_SERVE_FROM_SUB_PATH=true` and checks the path it is handed - stripping
 there leaves it answering `/grafana/` URLs while being served `/`, which is a 404
 for everything. Grafana's two halves therefore move together. The front is
@@ -306,12 +307,18 @@ binds `{$TS_BIND}` — an address, not the interface name, which this build cann
 resolve. A ts.net name is a private network's name, so it belongs with the account
 name: out of the blobs (§15).
 
+The unprefixed `/v1` is **proxied**, not redirected to the prefixed spelling. A 308
+works and was built first, but it makes a client send its POST and its Bearer header
+to a URL it did not ask for, and 308 is cacheable; before either, `/v1/models` fell
+through to the index and answered `200 text/html`, a wrong answer that reads like a
+reply (§15).
+
 Applying a caddy change is `systemctl --user reload caddy`: `ExecReload` is
 `caddy reload`, no listener closes and no engine is touched, so the etiquette of
 *Applying a change* does not bind this unit. It does bind `restart`, which drops
 the listener and then waits out a 300 s grace for connections in flight.
 
-Four things to know before editing `caddy/Caddyfile`, all measured (§15):
+Five things to know before editing `caddy/Caddyfile`, all measured (§15):
 
 - `caddy validate` never binds a socket, so it passes every address mistake in the
   file. Only a start finds them. `caddy fmt` rewrites `{$VAR}` as `${VAR}`.
@@ -329,6 +336,12 @@ Four things to know before editing `caddy/Caddyfile`, all measured (§15):
   :80 and :443, and the failure prints as
   `listening on <the tailnet address>:80: bind: permission denied` — a global-options
   problem wearing a port problem's clothes.
+- `handle`'s shorthand takes **one** matcher token. `handle /v1 /v1/*` does not
+  parse, and the error - `wrong argument count or unexpected line ending after
+  '/v1/*'` - is the same one a quoting mistake produces, so it reads as neither. The
+  single-token `handle /v1*` does parse and also catches `/v1foo`; two paths want a
+  named matcher. Each proxied block carries its own `flush_interval -1`, so the
+  copies move together or one spelling stops streaming.
 
 `ProtectHome=no` and `--security-opt label=disable` are requirements, not
 sloppiness. The package's own unit runs unconfined; a user unit does not, and runs
@@ -352,8 +365,9 @@ fast as through 8080.
 
 The front carries the router's key rule unchanged too, which is the point of it:
 caddy forwards `Authorization` and injects nothing, so through TLS
-`/llama-swap/v1/models` is 401 and 200-with-a-Bearer, `/llama-swap/health` is the 200
-that needs no credential, and `/llama-swap/ui/` answered 200 to `curl -u x:<key>`.
+`/llama-swap/v1/models` is 401 and 200-with-a-Bearer, the unprefixed `/v1/models`
+answers the same two, `/llama-swap/health` is the 200 that needs no credential,
+and `/llama-swap/ui/` answered 200 to `curl -u x:<key>`.
 A tailnet client that stopped working when the key went on is missing a key, not a
 certificate - and see *Who may call the router* before assuming the front broke.
 
