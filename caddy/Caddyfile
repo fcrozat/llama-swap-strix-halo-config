@@ -1,10 +1,21 @@
-# HTTPS front for the box, published on the tailnet only. One listener, two apps,
-# told apart by the path they are served under:
+# HTTPS front for the box, published on the tailnet only. Two listeners: :8443
+# carries two apps told apart by the path they are served under, and :8444 carries
+# open-webui at its root:
 #
 #   https://<this node>.ts.net:8443/llama-swap/*  ->  http://127.0.0.1:8080/*
 #   https://<this node>.ts.net:8443/grafana/*     ->  http://127.0.0.1:3000/grafana/*
 #   https://<this node>.ts.net:8443/v1/*          ->  http://127.0.0.1:8080/v1/* (no strip)
 #   https://<this node>.ts.net:8443/              ->  the index below
+#   https://<this node>.ts.net:8444/              ->  http://127.0.0.1:3001/ (open-webui)
+#
+# Why open-webui gets a port of its own and not a prefix on :8443: it has no
+# base-path setting of any kind. Measured on the :main image - the SPA is mounted
+# at / with /static and /ws beside it, there is no APP_BASE_PATH-style env, and
+# the built HTML references /_app, /static and /api absolutely - so neither
+# stripping nor keeping a prefix delivers a working app: the browser asks this
+# site for /_app/... and gets whatever this site answers there. Its own listener
+# keeps it unmodified at the root it was built for; the price is a port in the
+# URL, which the index below states out loud.
 #
 # The prefixes are handled differently on purpose, because the two apps are shaped
 # differently (measured, §15):
@@ -49,11 +60,14 @@
 # Cert files are the documented Caddyfile path, and run-caddy-cert.sh plus
 # caddy-cert.timer keep them current.
 #
-# What this does NOT do: it does not add authentication, and it does not make the
-# apps private. llama-swap still listens on the wildcard address and grafana is
-# still published on 3000, so the LAN can reach both over plain HTTP as before
-# (grafana now 301s its root paths up to this front; :8080 does not). Tailnet
-# membership is the access control; the TLS here is for clients that need https.
+# What this does NOT do: it does not add authentication. Tailnet membership is the
+# access control; the TLS here is for clients that need https. Exposure behind the
+# two listeners differs per app, and the difference is deliberate: open-webui is
+# published on loopback only, so these listeners are its only door off the
+# machine; llama-swap listens on loopback with a socat forwarder
+# (llama-swap-lan.service) that keeps a LAN address working; grafana is still
+# published on 3000 and the LAN still reaches it over plain HTTP (its root paths
+# 301 up to this front).
 {
 	# A reload is graceful, but the default wait for in-flight requests is 10 s and
 	# a completion here runs for minutes - the journal carries ~9k-token responses
@@ -210,16 +224,17 @@
 
 	# --- root: which is which --------------------------------------------------
 	#
-	# Deliberately a page and not a redirect to one of the two: both prefixes are
-	# real endpoints now, and a client that typed the host with no path is asking
-	# "what is here?". A redirect would answer that question with a guess.
+	# Deliberately a page and not a redirect to one of them: all three are real
+	# endpoints now (two here, open-webui on :8444), and a client that typed the
+	# host with no path is asking "what is here?". A redirect would answer that
+	# question with a guess.
 	handle {
 		# Single-quoted HTML attributes, not double: inside a Caddyfile quoted string
 		# the parser ends the token at a " it does not expect, and the failure is
 		# reported as "wrong argument count or unexpected line ending after
 		# '/llama-swap/v1'" - a quoting problem dressed as a path problem.
 		header Content-Type "text/html; charset=utf-8"
-		respond "<!doctype html><meta charset=utf-8><title>strix</title><h1>strix</h1><ul><li><a href='/llama-swap/ui/'>llama-swap</a> - router UI, API on /llama-swap/v1<li><a href='/grafana/'>grafana</a> - monitoring dashboards</ul>" 200
+		respond "<!doctype html><meta charset=utf-8><title>strix</title><h1>strix</h1><ul><li><a href='/llama-swap/ui/'>llama-swap</a> - router UI, API on /llama-swap/v1<li><a href='/grafana/'>grafana</a> - monitoring dashboards<li><a href='https://{$TS_FQDN}:8444/'>open-webui</a> - chat UI, on port 8444 (open-webui has no base-path support, so it cannot share this listener)</ul>" 200
 	}
 
 	# Who asked for what, in the journal: `journalctl --user -u caddy`. Worth its
@@ -232,9 +247,45 @@
 	}
 }
 
+{$TS_FQDN}:8444 {
+	# open-webui at its root, on a port of its own - the reason is in the header:
+	# the app is built for / and cannot be served under a prefix. Everything
+	# listener-shaped is the same story as the site above: bind keeps this to the
+	# tailscale address (a stale TS_BIND is a unit that will not start, not a
+	# server quietly open on the wrong interface), and the certificate is the same
+	# pair - a certificate is issued for a name, not a name-and-port.
+	bind {$TS_BIND}
+
+	tls {$HOME}/.config/caddy/certs/{$TS_FQDN}.crt \
+ {$HOME}/.config/caddy/certs/{$TS_FQDN}.key
+
+	# The container is published on 127.0.0.1:3001 only (quadlet in
+	# ~/strix/openwebui), so this front is the only way to reach the UI off the
+	# machine: the LAN address refuses :3001, and this listener answers only on
+	# the tailscale address.
+	handle {
+		reverse_proxy 127.0.0.1:3001 {
+			# Same reason as every other block here: the chat streams - SSE for a
+			# completion, a websocket on /ws for everything else - and buffering
+			# would deliver a whole reply at the end instead of as it goes.
+			flush_interval -1
+		}
+	}
+
+	# Who asked for what, with the real client address. Worth its lines because
+	# behind this front the container's own access log does not carry the tailnet
+	# peer: measured, it logs the forwarder's address (the host's own tailscale
+	# address, port 0) for every request that comes through here. These lines are
+	# where "who is using the UI" gets answered.
+	log {
+		format console
+	}
+}
+
 # One instrument to remember about this front: a websocket handshake through it
 # over HTTP/2 answers 400 Bad Request, and over HTTP/1.1 answers 101 Switching
 # Protocols (measured against grafana, both through the front and straight to
 # :3000). That is RFC 8441 - WebSocket over HTTP/2 needs the extended CONNECT
 # method, which curl does not send - so a 400 from `curl --http2` here is the
-# instrument, not the front. Do not "fix" it by disabling h2.
+# instrument, not the front. Do not "fix" it by disabling h2. The same applies to
+# open-webui's /ws on :8444.
