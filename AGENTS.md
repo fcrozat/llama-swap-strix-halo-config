@@ -25,22 +25,29 @@ never while a person or another agent session could be mid-request.
 `systemctl --user stop llama-swap` stays off the table outright: it takes away the
 model this agent answers from and nothing returns it until the unit starts again.
 To free memory with no config change, unload one model instead -
-`podman stop ls-<model_id>` or `curl -X POST localhost:8080/api/models/unload/<model_id>`.
+`podman stop ls-<model_id>` or `curl -X POST localhost:8080/api/models/unload/<model_id>`
+- the curl form needs a key, `podman stop` does not.
 
 1. Look at what is warm first: `podman ps --format '{{.Names}}' | grep '^ls-'`.
    Anything resident is what the restart will interrupt.
 2. Edit `capacity-ttl.yaml` (`config.yaml` is a symlink to it; keep it one), then
    validate with the package binary - `/usr/bin/llama-swap` on the host,
    `/run/host/usr/bin/llama-swap` inside a distrobox - done when it prints
-   `config is valid: N model(s)` with N moved by exactly what was added. If the
+   `config is valid: N model(s)` with N moved by exactly what was added. Validation
+   substitutes `${env.LLAMA_SWAP_API_KEY}` exactly as a load does, so source the
+   secret first (`set -a; . ~/.config/llama-swap/env; set +a`) or it stops with
+   `environment variable 'LLAMA_SWAP_API_KEY' is not set`. If the
    edit touches `store.path`, `mkdir -p` its directory first: `-validate` refuses a
    missing parent (`directory ... is not writable: no such file or directory`) and
    llama-swap creates no directory, so the unit fails at startup rather than
    falling back to a memory store.
 3. `systemctl --user daemon-reload && systemctl --user restart llama-swap`, then
-   wait for the preload's `Health check passed` in `curl -s localhost:8080/logs`;
-   the box is not usable before that.
-4. Confirm the id and its alias in `/v1/models`, and commit - the history is this
+   wait for the preload's `Health check passed`, which is in
+   `journalctl --user -u llama-swap --since '-2 min'` - not in
+   `curl -s localhost:8080/logs`, since `/logs` needs a key like every route
+   except `/health`; the box is not usable before that.
+4. Confirm the id and its alias in `/v1/models` (with the key - see *Who may call
+   the router*), and commit - the history is this
    file's changelog, one commit per behaviour change, explaining the number rather
    than just the edit.
 
@@ -333,6 +340,72 @@ name comes from `TS_FQDN` in that same env file, so a clone without one fails wi
 sentence instead of issuing for the wrong host. A request to 8081 is a request to llama-swap: the
 resident-model rule in *Measuring without other clients in the sample* applies
 unchanged, and ignoring it costs a swap through this front as fast as through 8080.
+
+## Who may call the router
+
+`:8080` sits on the wildcard address, so the LAN and the tailnet both shared an
+unauthenticated router: model names, client IPs and token counts were one GET
+away for anything on either network. caddy's 8081 front adds TLS, not permission.
+`apiKeys` in `capacity-ttl.yaml` is the part that says no, since 2026-12-07.
+
+Measured on the live box, because `-validate` cannot answer this:
+
+- no credential: `/health` 200; `/v1/models` `/metrics` `/logs` `/api/*` `/ui/`
+  and `/v1/*` all 401.
+- with one, all of those return 200. Accepted forms: `Authorization: Bearer`,
+  `x-api-key` (any case), HTTP Basic with any username.
+- refused: `?api_key=` in the query string, and a *prefix* of a real key. Exact
+  match only, so a truncated secret looks like an unknown client.
+
+`/health` staying open is load-bearing: `run-llama-swap.sh`, `run-mem-sweep.sh`
+and the alert probes all use it and carry no secret.
+
+The value lives in `~/.config/llama-swap/api-key` (one line) and
+`~/.config/llama-swap/env` (`LLAMA_SWAP_API_KEY=…`), never in this repo.
+`llama-swap.service` supplies it with `EnvironmentFile=` and no `-` prefix, and
+`run-llama-swap.sh` refuses to exec without it, so a missing secret is a failed
+unit rather than a router quietly back open. Unset is
+`environment variable 'LLAMA_SWAP_API_KEY' is not set`; empty is
+`empty api key found in apiKeys` - the schema wants `minLength: 1`. Both are
+config-load failures, which is why `-validate` needs the env file sourced.
+
+`api-key` is mode **644**, not 600. prometheus runs as `nobody` (uid 65534 in the
+image) and reads that file through a bind mount for its scrape, and 0600 is
+refused - same mount, 0600 `Permission denied`, 0644 readable. It is not a local
+leak: `~` and `~/.config` are both `0700`, so no other account here
+can traverse to the file, and a container reaches it only because podman performs
+the bind as its owning user. Do not tighten it without moving the scrape.
+
+Clients that must present it, and where each keeps it:
+
+- prometheus's `/metrics` scrape: `monitoring/prometheus/prometheus.yml`
+  `authorization.credentials_file`, on a `:ro,z` mount of `api-key`.
+- the activity exporter: `--api-key-file` on the same mount; it sends Bearer on
+  `/api/metrics/activity` (its access lines arrive as `192.168.1.5`, the box's
+  own address through pasta, not loopback).
+- open-webui: three names in `openwebui.env` - `OPENAI_API_KEY`,
+  `AUDIO_STT_OPENAI_API_KEY`, `AUDIO_TTS_OPENAI_API_KEY` - one secret repeated,
+  because systemd cannot rename a variable and the UI asks for all three.
+  `openwebui/install.sh` writes them from `api-key`.
+- this agent: pi's llama-chooser provider in `~/.pi/agent/llama-chooser-servers.json`,
+  field `apiKey`. llama-chooser re-reads that file when mtime or size changes, so
+  a rotation needs no pi restart - but a wrong value in it locks this session out
+  at the next inference, so prove the string against `/v1/models` before
+  restarting the router, not after.
+- a browser gets a Basic prompt for `/ui/`. llama-swap refuses cross-site Basic
+  with 403 by design, so a web app on another origin must send Bearer; whether
+  the prompt survives caddy on 8081 has not been tried from a browser.
+
+Rotation: keys are equivalent, with no per-key permissions or rate limits -
+append a second, restart, move clients, drop the first, and update `api-key`
+because the scrape reads that file.
+
+Asking what is resident is `/running` (keyed), and that is the instrument for a
+post-restart smoke test. `/v1/models` returns configured ids in config order and
+its first entry need not be resident: a probe at `data[0]` asked for
+"DeepSeek V4.1 Flash", loaded ds41, and this session's own next request evicted
+it to reload flash-next - about 70 s of pool churn for what was meant to be a
+header test.
 
 ## Engines and their flag sets
 

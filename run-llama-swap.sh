@@ -41,6 +41,17 @@ if [[ ! -x $BIN ]]; then
 fi
 [[ -e $CONFIG ]] || { echo "missing config: $CONFIG" >&2; exit 1; }
 
+# capacity-ttl.yaml substitutes ${env.LLAMA_SWAP_API_KEY} into apiKeys. An unset
+# variable is already a config-load failure, but it fails as an unresolved
+# substitution rather than naming the file that should have defined it, and an
+# empty one is what the schema forbids (apiKeys items are minLength 1) - so stop
+# here with the path. The unit supplies it from ~/.config/llama-swap/env.
+# Validating the config by hand needs the same variable, so:
+#   set -a; . ~/.config/llama-swap/env; set +a
+#   /usr/bin/llama-swap -config config.yaml -validate
+: "${LLAMA_SWAP_API_KEY:?LLAMA_SWAP_API_KEY is empty or unset; put the key on one
+line in ~/.config/llama-swap/env (chmod 600) — see apiKeys in capacity-ttl.yaml}"
+
 if [[ -d $IN_DISTROBOX ]]; then
   MODELS=$IN_DISTROBOX
   # the config's absolute paths, pointed at the host: models + gufo's disk cache.

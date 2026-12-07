@@ -1995,3 +1995,112 @@ the last second, not across eight.
   with its own trust store is the check that the tailnet part really works.
 - Whether to keep `100.64.0.0/10` addresses out of prose too, or just names, is a
   §3 audit decision. This section keeps neither the name nor the address.
+
+## 16. `:8080` answers only to a key now, and where that cost real measurement
+
+The reason is the same one as §15, but on the half caddy cannot reach: `LISTEN=:8080`
+is the wildcard address, so the LAN and the tailnet both shared a router that
+answered any request in the clear - `/metrics`, `/logs`, `/api/metrics/activity`
+(model names, client IPs, token counts, capture ids) were one unauthenticated GET
+from anything on either network. A TLS front is additive; a key is the part that
+refuses. `apiKeys` went into `capacity-ttl.yaml` on 2026-12-07 and the box has run
+keyed since.
+
+### What a key covers is not what the docs summary suggests
+
+Read off a throwaway instance first (its own config, one alias, port 18080, `admin
+off` injected so it would not fight the live admin API), then re-taken through the
+live router after the restart. Both agreed, which is why the table below is worth
+trusting:
+
+| without a credential | result |
+| --- | --- |
+| `/health` | 200 - stays open, and probes depend on it |
+| `/favicon.ico`, `/ui/site.webmanifest` | 200 - static assets are not inference |
+| `/metrics`, `/logs`, `/ui/`, `/api/version`, `/api/metrics/activity` | 401 |
+| `/v1/models`, `/v1/chat/completions` | 401 |
+
+Accepted forms are `Authorization: Bearer`, `x-api-key` in any case, and HTTP Basic
+with any username. Rejected: `?api_key=` in the query string, and a prefix of a real
+key - the comparison is exact, so a secret truncated in transit presents as an
+unknown client rather than a half-known one. `/health` remaining open is what let
+`run-llama-swap.sh`, `run-mem-sweep.sh` and the alert rules go untouched by this
+change; the sweep probes loopback `/health` and nothing else over HTTP.
+
+Fail-closed came out of the config loader, not out of anything written here: an
+unset `${env.LLAMA_SWAP_API_KEY}` is a load error rather than an empty string, so
+`apiKeys: ["${env.LLAMA_SWAP_API_KEY}"]` cannot come back up open when the secret
+file is missing. Measured both shapes - unset is `environment variable
+'LLAMA_SWAP_API_KEY' is not set`, empty is `empty api key found in apiKeys` (the
+schema declares the items `minLength: 1`). `-validate` hits the same substitution,
+so a hand-run validation needs the env file sourced first; that surprised the first
+attempt at it here.
+
+### A secret a container must read is a mode problem, not a policy problem
+
+The one finding worth the most space: **prometheus runs as `nobody`** (uid 65534 in
+`prom/prometheus:v3.16.0`) and could not read a `0600` key through a `:ro,z` mount,
+so its scrape of `/metrics` would have 401'd forever while every unit stayed
+`active`. Measured the three variables separately:
+
+- same mount, mode 0600: `Permission denied`. Mode 0644: readable.
+- a 0644 file inside `~/.config` is readable by the container, even though
+  `/home/cooper` and `~/.config` are both `0700` - podman performs the bind as its
+  owning user, so the parent directory's mode stops applying once mounted.
+- the exporter (`python:3.13.18-slim`, uid 0 in its userns) reads either mode.
+
+So `~/.config/llama-swap/api-key` is 0644 on purpose, and the thing keeping it
+private from other accounts is the `0700` on the two directories above it rather
+than the file's own bits. Tightening the file without moving the scrape breaks
+monitoring in a way that looks like an outage.
+
+Rejected alternatives, both measured far enough to reject: `authorization.credentials
+"$(LLAMA_SWAP_API_KEY)"` (env expansion) starts fine and - the disqualifying part -
+starts *fine with the variable unset*, coming up anonymous rather than failing,
+which is the one direction this box must not fail in, since an anonymous scrape
+silently means `up == 0` and an alert three minutes later instead of an error at
+startup. `User=` on the prometheus quadlet was not tried: container uid 1000 maps to
+a subuid, not to the file's owner, so it would have needed the data volume chowned
+to buy nothing.
+
+### Each client needed its own fix, and two of them were not where the name was
+
+- The exporter had no auth support at all before this: `Source` sent bare requests
+  and there was no header anywhere in the file. It now builds `Authorization: Bearer`
+  for both `/api/metrics/activity` and `/v1/models`, from `--api-key-file`
+  (preferred: arguments appear in `podman ps` and the journal) or `--api-key`, and
+  refuses to start on an empty file rather than polling anonymously - a truncated
+  secret should say so at once, not look like an exporter outage when
+  `last_poll_timestamp > 180` fires.
+- open-webui reads three env names, not one: `OPENAI_API_KEY` plus
+  `AUDIO_STT_OPENAI_API_KEY` and `AUDIO_TTS_OPENAI_API_KEY`, because quadlet cannot
+  alias a variable. Its tracked quadlet had `OPENAI_API_KEY=strix-local` and the
+  audio pair hardcoded - the comment there already said the real key belonged in
+  `openwebui.env` if the swap ever got keys. It has; `install.sh` now writes all
+  three from `~/.config/llama-swap/api-key` with grep+append rather than `sed`,
+  since a key is arbitrary bytes and `&` in a replacement string would corrupt the
+  file.
+- pi's llama-chooser provider is the client that matters most and the one not in any
+  repo: `~/.pi/agent/llama-chooser-servers.json`, field `apiKey`, sent as
+  `Authorization: Bearer` for both inference and the model catalog. llama-chooser
+  re-reads that file when its mtime or size changes, so rotating does not need a pi
+  restart - but a wrong value ends this session mid-turn, so the order is: write it,
+  prove that exact string against `/v1/models`, only then restart the router.
+
+### Left open
+
+- No browser has driven `/ui/` since the key went on, over 8081 or over 8080. The
+  expected shape is a Basic prompt, and llama-swap refuses *cross-site* Basic with
+  403 by design, so a web app on another origin needs Bearer. If the webui misbehaves
+  that is the first thing to distinguish from a caddy problem - and §15's note about
+  `--secure=false` / `--backend-same-origin` now applies to a keyed router too.
+- caddy forwards the header and injects nothing, which is the point: the first
+  tailnet client will 401 and may read that as TLS being broken. A human-facing
+  "put the key in your client" note belongs wherever those clients get configured.
+- Rotation has never been exercised end to end: two keys in the list, move one
+  client, drop the first. The docs say keys are equivalent with no per-key
+  permissions or rate limits, which is untested here.
+- The 401 path is quiet: this build logs no access line for a refused request in the
+  journal, so "who is still trying without a key" is answered by the live
+  `/logs/stream/http` stream rather than by `journalctl`. Twelve seconds of it after
+  the flip showed only the exporter's authenticated 200s.
