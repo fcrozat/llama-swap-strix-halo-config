@@ -13,10 +13,14 @@
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now llama-swap
 #
-# LISTEN=:8080 is what makes this equivalent to the old gufo unit: clients keep
-# using :8080 and just say "gufo" (or gufo-27b / gufo-deepseek / hipfire-* /
-# qwen3.8-27b ...) instead of reaching one engine directly. Model containers are
-# published on 127.0.0.1 only, so nothing bypasses llama-swap.
+# LISTEN=127.0.0.1:8080 pins the router to loopback, so clients keep using
+# :8080 and just say "gufo" (or gufo-27b / gufo-deepseek / hipfire-* /
+# qwen3.8-27b ...) instead of reaching one engine directly, while the LAN and
+# the tailnet stop sharing it unauthenticated. The LAN address is exposed by
+# llama-swap-lan.service, a socat forwarder onto this bind whose address comes
+# from LAN_BIND in the env file below; the tailnet front is caddy, which dials
+# 127.0.0.1 too. Model containers are published on 127.0.0.1 only, so nothing
+# bypasses llama-swap.
 #
 # Every engine container (llama-server / gufo / hipfire) is started by llama-swap
 # with `podman run`, so they all inherit this unit: rootless, uid 1000, this
@@ -36,7 +40,7 @@ Wants=network-online.target
 
 [Service]
 Type=exec
-Environment=LISTEN=:8080
+Environment=LISTEN=127.0.0.1:8080
 # config and binary default to ~/strix/launchers/{config.yaml,llama-swap}; set
 # CONFIG= / LLAMA_SWAP= here (or in the script) to move them.
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
