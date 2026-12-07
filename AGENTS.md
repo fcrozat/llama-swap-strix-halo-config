@@ -298,27 +298,49 @@ so out loud when it refuses one (`24753 MiB free at 13:33`), with a guard that
 stops a reloaded `ls-*` container for the length of the probe rather than letting
 both land.
 
-## Serving the tailnet on 8443
+## Serving the tailnet on 8443 and 8444
 
-Caddy (distro package, 2.11.4) fronts two apps for tailnet clients on one
-listener, `https://<node>.ts.net:8443`: `/llama-swap/*` strips its prefix and goes
-to `127.0.0.1:8080`, `/grafana/*` keeps its prefix and goes to `127.0.0.1:3000`,
-`/v1/*` goes to `127.0.0.1:8080` with nothing to strip, and `/` answers an index of
-those two instead of redirecting to a guess. Strip versus keep is the apps'
-decision, not taste: llama-swap has no base-path setting, so the engine must see
-`/v1/…` whole, while grafana is configured with
-`GF_SERVER_SERVE_FROM_SUB_PATH=true` and checks the path it is handed - stripping
-there leaves it answering `/grafana/` URLs while being served `/`, which is a 404
-for everything. Grafana's two halves therefore move together. The front is
-**additive**: llama-swap listens in the clear on `127.0.0.1:8080`, plus the
-LAN forwarder onto that bind, so this adds a TLS path and takes nothing away
-from either, and no change to caddy justifies a llama-swap restart. The
-node's name and address are not
-in the repo: `~/.config/caddy/env` (from `caddy/env.example`) supplies `TS_FQDN` and
-`TS_BIND`, the unit reads it with `EnvironmentFile=` and no `-` prefix, and the site
-binds `{$TS_BIND}` — an address, not the interface name, which this build cannot
-resolve. A ts.net name is a private network's name, so it belongs with the account
-name: out of the blobs (§15).
+Caddy (distro package, 2.11.4) fronts three apps for tailnet clients on two
+listeners. `https://<node>.ts.net:8443` carries two of them, told apart by path:
+`/llama-swap/*` strips its prefix and goes to `127.0.0.1:8080`, `/grafana/*`
+keeps its prefix and goes to `127.0.0.1:3000`, `/v1/*` goes to `127.0.0.1:8080`
+with nothing to strip, and `/` answers an index of all three instead of
+redirecting to a guess. Strip versus keep is the apps' decision, not taste:
+llama-swap has no base-path setting, so the engine must see `/v1/…` whole, while
+grafana is configured with `GF_SERVER_SERVE_FROM_SUB_PATH=true` and checks the
+path it is handed - stripping there leaves it answering `/grafana/` URLs while
+being served `/`, which is a 404 for everything. Grafana's two halves therefore
+move together. The front is **additive** for both: llama-swap listens in the
+clear on `127.0.0.1:8080`, plus the LAN forwarder onto that bind, and grafana is
+still published on 3000, so this adds a TLS path and takes nothing away from
+either, and no change to caddy justifies a llama-swap restart. The node's name
+and address are not in the repo: `~/.config/caddy/env` (from `caddy/env.example`)
+supplies `TS_FQDN` and `TS_BIND`, the unit reads it with `EnvironmentFile=` and no
+`-` prefix, and both sites bind `{$TS_BIND}` — an address, not the interface
+name, which this build cannot resolve. A ts.net name is a private network's
+name, so it belongs with the account name: out of the blobs (§15).
+
+The third app, open-webui, is on `https://<node>.ts.net:8444/` at its root,
+because it has no base-path setting of its own and cannot live under a prefix on
+the shared listener: measured on the `:main` image, the SPA is mounted at `/`
+with `/static` and `/ws` beside it, there is no `APP_BASE_PATH`-style env, and
+the built HTML references `/_app`, `/static` and `/api` absolutely - a
+`/openwebui` prefix, stripped or kept, hands the browser URLs this site does not
+serve. A second site on the same bind keeps it unmodified at the root it was
+built for, and the same certificate serves both listeners: a certificate is
+issued for a name, not a name-and-port. This is the one part of the front that
+is **not** additive: the quadlet in `~/strix/openwebui` pins the publish to
+`127.0.0.1:3001` alongside it, so the LAN address and the tailscale address both
+refuse `:3001` and 8444 is the only door off the machine - a client that had
+`:3001` open when the pin landed had to move. Verified through 8444: `/health`,
+the SPA and its absolute `/static` and `/_app` assets, and a websocket upgrade on
+`/ws/socket.io/` (101 Switching Protocols - and note the app allows websocket
+transport only, `transports=['websocket']`, so a curl polling handshake answers
+400 "Invalid transport": the app, not the front). One measured fact the
+Caddyfile now records with it: behind the front, open-webui's own access log
+shows the forwarder's address (the host's own tailscale address, port 0), never
+the tailnet peer, so caddy's journal is where "who is using the UI" gets
+answered.
 
 The unprefixed `/v1` is **proxied**, not redirected to the prefixed spelling. A 308
 works and was built first, but it makes a client send its POST and its Bearer header
@@ -339,7 +361,8 @@ Six things to know before editing `caddy/Caddyfile`, all measured (§15):
   ahostsv4 tailscale0` is empty. The tailnet IP is in the file; `tailscale ip -4`
   refreshes it, and a stale address is a unit that will not start rather than a
   server quietly open on the wrong interface. A hostname site address on its own
-  binds every local address, so the `bind` line is what keeps 8443 off the LAN.
+  binds every local address, so the `bind` line is what keeps both listeners
+  off the LAN.
 - An **empty** placeholder is not caught by an absent file and does not fail:
   substitution yields nothing, `validate` says "Valid configuration", and the server
   that starts provisions no http listener at all — unit active, no error, nothing
