@@ -46,6 +46,12 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin
 # it. So applying capacity-ttl.yaml here is an explicit restart, not a file write.
 # run-llama-swap.sh defaults WATCH_CONFIG=true; this is what turns it off.
 Environment=WATCH_CONFIG=false
+# LLAMA_SWAP_API_KEY, which capacity-ttl.yaml substitutes into apiKeys. chmod 600,
+# outside the repo. No `-` prefix on purpose: with the variable unset, llama-swap
+# fails to load the config instead of opening the router, and a `-` would swallow
+# that and start the unit keyless. run-llama-swap.sh also refuses to exec, naming
+# the file, so a missing secret is a failed unit, not an unauthenticated :8080.
+EnvironmentFile=%h/.config/llama-swap/env
 ExecStart=%h/strix/launchers/run-llama-swap.sh
 Restart=on-failure
 RestartSec=5

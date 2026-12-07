@@ -1,5 +1,11 @@
 # llama-swap configuration for the strix box (AMD Strix Halo / gfx1151, unified CPU/GPU memory)
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mostlygeek/llama-swap/refs/heads/main/config-schema.json
+# The schema moved under docs/ upstream; the old root path 404s, so no editor
+# resolved any key here. The modeline cannot wrap and no schema URL fits 80
+# columns, hence the region directive rather than a trailing one — text after
+# $schema= would be read as part of the URL.
+# yamllint disable rule:line-length
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mostlygeek/llama-swap/refs/heads/main/docs/config-schema.json
+# yamllint enable rule:line-length
 #
 # Model files live in /var/lib/models on the host and in /run/host/var/lib/models
 # inside a distrobox. Instead of two configs, make the host path exist inside the
