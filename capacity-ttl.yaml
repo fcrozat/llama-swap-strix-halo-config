@@ -1,4 +1,10 @@
+# The schema modeline is what lets an editor resolve keys and pool names. It
+# cannot wrap and no schema URL fits 80 columns, hence the region directive
+# rather than a trailing one - text after $schema= would be read as part of the
+# URL. Same shape as simple-routing.yaml, where this was settled.
+# yamllint disable rule:line-length
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mostlygeek/llama-swap/refs/heads/main/docs/config-schema.json
+# yamllint enable rule:line-length
 logLevel: info
 healthCheckTimeout: 900
 includeAliasesInList: true
@@ -796,6 +802,14 @@ models:
     useModelName: qwen4-35b-a3b
     aliases:
       - Qwen4-35B-A3B
+      # `default` is a client-facing name, not an engine one: llama-swap
+      # resolves the alias and puts useModelName / --served-model-name on
+      # the upstream request, so no engine ever sees this string. It is
+      # offered to every client picker because includeAliasesInList is on
+      # above, so qwen4 now has three spellings in the listing: the id,
+      # Qwen4-35B-A3B, and default. `-validate` refuses a duplicate alias
+      # ("duplicate alias %s found in model:"), so it cannot shadow one.
+      - default
     # --speculative mtp turns on the model's own multi-token prediction head.
     # The weights carry it (qwen4exp.nextn_predict_layers = 1; the head tensors
     # are blk.40.nextn.*), and gufo's ResolveMtpPath auto-detects an embedded
