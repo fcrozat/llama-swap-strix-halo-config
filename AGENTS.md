@@ -217,6 +217,18 @@ context grows` means it is not.
 
 ## Measuring without other clients in the sample
 
+Update, 2026-12-07: the pin is no longer a window - `llama-swap.service` now
+carries `Environment=LISTEN=127.0.0.1:8080` itself, and `llama-swap-lan.service`
+forwards the box's LAN address (`LAN_BIND` in `~/.config/llama-swap/env`) onto
+that bind. The wildcard is gone for good and the drop-in below is superseded,
+but the sweep still writes and removes one: it now writes the value the unit
+already carries, and its unpin returns the unit to its own bind rather than
+re-opening the wildcard. One interaction to know: the sweep's leak probe reads
+the forwarder's 200 on the LAN address as a leak and aborts - which is honest,
+the forwarder does re-open the LAN door mid-window - so stop `llama-swap-lan`
+for the window (`systemctl --user stop llama-swap-lan`; it touches nothing
+else) and the probe passes.
+
 `:8080` on the wildcard address means the LAN and the tailscale interface share
 the engine mid-measurement, so a delta or a tok/s figure can carry someone
 else's queue - `gufo_sessions` batches four of them together. Pin the swap to
@@ -298,9 +310,10 @@ decision, not taste: llama-swap has no base-path setting, so the engine must see
 `GF_SERVER_SERVE_FROM_SUB_PATH=true` and checks the path it is handed - stripping
 there leaves it answering `/grafana/` URLs while being served `/`, which is a 404
 for everything. Grafana's two halves therefore move together. The front is
-**additive**: llama-swap still listens on `*:8080` in the clear, so this adds a
-TLS path and takes nothing away, and no change to caddy justifies a llama-swap
-restart. The node's name and address are not
+**additive**: llama-swap listens in the clear on `127.0.0.1:8080`, plus the
+LAN forwarder onto that bind, so this adds a TLS path and takes nothing away
+from either, and no change to caddy justifies a llama-swap restart. The
+node's name and address are not
 in the repo: `~/.config/caddy/env` (from `caddy/env.example`) supplies `TS_FQDN` and
 `TS_BIND`, the unit reads it with `EnvironmentFile=` and no `-` prefix, and the site
 binds `{$TS_BIND}` — an address, not the interface name, which this build cannot
@@ -382,10 +395,14 @@ certificate - and see *Who may call the router* before assuming the front broke.
 
 ## Who may call the router
 
-`:8080` sits on the wildcard address, so the LAN and the tailnet both shared an
+`:8080` sat on the wildcard address, so the LAN and the tailnet both shared an
 unauthenticated router: model names, client IPs and token counts were one GET
 away for anything on either network. caddy's front adds TLS, not permission.
-`apiKeys` in `capacity-ttl.yaml` is the part that says no, since 2026-12-07.
+`apiKeys` in `capacity-ttl.yaml` is the part that says no, since 2026-12-07 -
+and the same day the bind moved to `127.0.0.1:8080` in `llama-swap.service`,
+with `llama-swap-lan.service` forwarding the box's LAN address (`LAN_BIND` in
+the env file) onto it: the non-loopback doors now are that forwarder and
+caddy's 8443, and the key rule binds both unchanged.
 
 Measured on the live box, because `-validate` cannot answer this:
 
