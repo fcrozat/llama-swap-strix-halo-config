@@ -3,6 +3,7 @@
 #
 #   https://<this node>.ts.net:8443/llama-swap/*  ->  http://127.0.0.1:8080/*
 #   https://<this node>.ts.net:8443/grafana/*     ->  http://127.0.0.1:3000/grafana/*
+#   https://<this node>.ts.net:8443/v1/*          ->  http://127.0.0.1:8080/v1/* (no strip)
 #   https://<this node>.ts.net:8443/              ->  the index below
 #
 # The prefixes are handled differently on purpose, because the two apps are shaped
@@ -146,6 +147,45 @@
 			# whole generation at the end instead of as it goes. caddy already turns
 			# buffering off for text/event-stream on its own - this also covers an
 			# engine that answers chunked without that header.
+			flush_interval -1
+		}
+	}
+
+	# --- /v1 with no prefix: proxied, not redirected ---------------------------
+	#
+	# An OpenAI-shaped path typed without its prefix used to fall through to the index
+	# `handle` at the bottom of this site and get the index page back: `/v1/models`
+	# answered 200 text/html, measured on this front. That is worse than a 404, because
+	# it looks like a reply.
+	#
+	# It is proxied rather than redirected. A 308 to the prefixed spelling was built and
+	# works, but it makes an API client send its POST and its Bearer header twice, to a
+	# URL it did not ask for, and 308 is cacheable: a client that honours it keeps the
+	# mapping whether or not this front still wants it. Proxing has neither problem and
+	# costs no round trip.
+	#
+	# Nothing is stripped here, which is the entire difference from the block above: the
+	# engine wants /v1/… and that is what it gets. Measured against a server that echoes
+	# what it was handed, the two spellings converge on one path - /v1/models and
+	# /llama-swap/v1/models both arrive as /v1/models, query string included.
+	#
+	# The matcher has to be named. `handle`'s shorthand takes ONE token, so
+	# `handle /v1 /v1/*` does not parse at all - "wrong argument count or unexpected
+	# line ending after '/v1/*'", the same message the quoting trap in the index block
+	# produces - and `handle /v1*`, which does parse, also catches /v1foo. Two paths on
+	# @v1unprefixed is the only spelling that means /v1 and /v1/… and nothing else.
+	#
+	# What comes back is the router's own answer, which is the point: /v1/models is 401
+	# with no credential and 200 with a Bearer or an x-api-key, ?api_key= in the query
+	# stays refused, a GET on /v1/chat/completions is 405 and bare /v1 is 404. This
+	# block adds a path, not an opinion.
+	#
+	# flush_interval -1 is repeated from the block above on purpose, and the two copies
+	# have to change together: it is what stops a streamed completion arriving whole at
+	# the end instead of as it goes.
+	@v1unprefixed path /v1 /v1/*
+	handle @v1unprefixed {
+		reverse_proxy 127.0.0.1:8080 {
 			flush_interval -1
 		}
 	}

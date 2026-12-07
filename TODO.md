@@ -2036,6 +2036,40 @@ The prefixes are handled differently because the two apps are shaped differently
   foreign load during that measurement window?" is answerable about 8443 only from
   caddy's own journal. Paths are logged, so the two upstreams stay told apart.
 
+### Addendum: `/v1` with no prefix is proxied, not redirected (2026-12-07)
+
+An OpenAI-shaped path typed without its prefix fell through to the site index:
+`/v1/models` answered `200 text/html` carrying the index page, measured on the live
+front. Worse than a 404, because it reads as a reply. `/v1` and `/v1/*` now proxy to
+`127.0.0.1:8080` with nothing stripped, so the engine sees the path it asks for.
+
+Every row below was taken twice - once on a throwaway instance of this site (its own
+Caddyfile, `admin off`, an echo upstream that reports the method, path and body it
+was handed) and once on the live front after `reload`. The 308 came first and works:
+through it `/v1/models` answered 308 to `/llama-swap/v1/models` with the query
+preserved once, then 401 and 200 exactly as the prefixed spelling does. It is not
+what shipped, because it costs a round trip, asks a client to resend its POST and its
+Bearer header to a URL it did not ask for, and 308 is cacheable - a client that
+honours it keeps the mapping after this front stops wanting it.
+
+| Check | Result |
+| --- | --- |
+| `handle /v1 /v1/*` | does not parse. `handle`'s shorthand takes **one** matcher token - `handle /v1 /v2` fails the same way - and the error - `wrong argument count or unexpected line ending after '/v1/*'` - is the one the Caddyfile's quoting trap in its index block also produces, so it reads as neither |
+| `handle /v1*` | parses, and also catches `/v1foo`, which then reaches the engine as `/v1foo` |
+| named matcher with both paths | the only spelling that means `/v1` and `/v1/…`; `/v1foo` and `/v10/x` stay the index |
+| what the engine is handed | `/v1/models?foo=bar` and `/llama-swap/v1/models?foo=bar` both arrive as `/v1/models?foo=bar`, query included; a POST keeps its method and body |
+| key rule through the new block | 401 with no credential, 200 with a Bearer, 200 with `x-api-key`, and `?api_key=` plus a truncated key both still 401 |
+| the router's own answers | `GET /v1/chat/completions` 405, bare `/v1` 404 - this block adds a path, not an opinion |
+| streaming, unprefixed | 82 chunks, first at 14 ms, mean gap 10.2 ms, max 44.5 ms, 5 of 82 in the final 50 ms. Arrivals track generation, so the repeated `flush_interval -1` is doing its job; a buffered proxy puts nearly every chunk in the last instant |
+| pool | 0 `capacity:` lines and one engine resident before and after: the completion asked for the model already loaded, which is also the model the measuring session runs on |
+| re-taken unchanged | `/llama-swap/health` 200, `/llama-swap/v1/models` 401 then 200 / 11907 B, `/llama-swap` 308 to `/llama-swap/ui/`, `/` 200 `text/html`, `/grafana/api/health` 200 |
+
+Two things the streaming row is not. It is not a throughput figure - the generation
+ran 0.83 s and nothing here divides by it. And it is not a second measurement of the
+301-chunk row in *What is proven*: that one predates both prefixes and this one is
+the unprefixed path, taken because a copied `reverse_proxy` stanza is exactly the
+place a streaming setting goes missing.
+
 ## 16. `:8080` answers only to a key now, and where that cost real measurement
 
 The reason is the same one as §15, but on the half caddy cannot reach: `LISTEN=:8080`
