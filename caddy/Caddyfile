@@ -67,6 +67,24 @@
 	# (run-caddy-cert.sh); Caddy only reads the pair. Redirects are switched off
 	# rather than left to bind :80, which a rootless unit cannot do anyway.
 	auto_https disable_redirects
+
+	# Collect this server's own HTTP metrics, which is what puts them on the admin
+	# endpoint at localhost:2019/metrics: request durations, time to first byte,
+	# in-flight, request and response sizes, each labelled by status code, method
+	# and server. Measured on a throwaway copy of this file: 104 series with this
+	# block, 2 without it (the config-reload gauges and the upstream health), so
+	# the endpoint answers either way and only this line decides whether there is
+	# anything in it.
+	#
+	# Nothing here is published. The admin endpoint binds localhost, and the
+	# monitoring stack reaches it because Prometheus runs on the host's network
+	# namespace rather than beside it (~/strix/monitoring, and the note on
+	# Network=host in its quadlets/strix-prometheus.container). That is also why
+	# the admin endpoint must stay on loopback: it is unauthenticated, and it can
+	# /stop this server and POST a replacement config.
+	servers {
+		metrics
+	}
 }
 
 {$TS_FQDN}:8443 {

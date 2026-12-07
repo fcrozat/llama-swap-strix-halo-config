@@ -2070,6 +2070,32 @@ ran 0.83 s and nothing here divides by it. And it is not a second measurement of
 the unprefixed path, taken because a copied `reverse_proxy` stanza is exactly the
 place a streaming setting goes missing.
 
+### Addendum: the front's own metrics, and the namespace that reaches them (2026-12-07)
+
+The front now collects its own HTTP metrics, which are the only view of it that
+exists: llama-swap reports on models and grafana on itself, but nothing reports on
+the TLS listener, the two upstreams, or what a client was actually handed. The
+block is `servers { metrics }` in the index options, and it puts request durations,
+time to first byte, in-flight, and request and response sizes - each labelled by
+status code and method - on the admin endpoint at `localhost:2019/metrics`.
+
+| Check | Result |
+| --- | --- |
+| the block, on and off | 104 series against 2 on a throwaway copy of this site. The 2 are the reload gauges and the upstream health, so **the endpoint answers either way** and taking the block out is a silent change: a scrape that succeeds and charts nothing |
+| the live front | 350 series under `job="caddy"`, and that number grows with the route/status combinations seen, so it is a floor rather than a figure |
+| reaching `localhost:2019` from a container's own namespace | connection refused. This is the measurement that moved `~/strix/monitoring` off a pod and onto the host network |
+| reaching it from the host's namespace | 200, measured from a `--network host` container |
+| `caddy_reverse_proxy_upstreams_healthy` | reads **1 for an upstream with nothing listening** - measured on a throwaway proxying to a dead port, with active health checks configured and without them. It says what the front is configured to reach, not whether it can, so no alert is built on it |
+| what a dead upstream does produce | the same throwaway answers 502 through the dead port, and the series appears as `code="502"` - on the request, not on the target, so a rule on it can say "the front is failing" and never "llama-swap is failing" |
+| how often a real 5xx has happened | one 500 and one 503 in the weeks before the rule existed, both from reloads and tests. That is why `CaddyFrontReturning5xx` is a burst threshold (>3 in 10 m) and not a single event |
+
+Two omissions worth keeping deliberate. There is no liveness rule for the front:
+an idle front with a dead upstream produces no 5xx at all, so the rule above is not
+one, and `up{job="caddy"}` is the line to add if a front that is quietly dead ever
+matters more than a front that is loudly failing. And the admin endpoint stays on
+loopback whatever the monitoring stack wants: it takes no credential, and it can
+`/stop` this server or POST it a replacement config. The consumer comes to it.
+
 ## 16. `:8080` answers only to a key now, and where that cost real measurement
 
 The reason is the same one as §15, but on the half caddy cannot reach: `LISTEN=:8080`
