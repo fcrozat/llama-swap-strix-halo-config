@@ -1,0 +1,45 @@
+# socat forwarder: the box's LAN address :8080 -> llama-swap's loopback bind.
+#
+# llama-swap takes a single -listen value, so "loopback and the LAN address" is
+# two listeners, and the second one lives here: a transparent TCP forward onto
+# 127.0.0.1:8080. It is a unit of its own rather than a second site in caddy
+# because the LAN address is DHCP - when it moves, this unit fails alone while
+# the tailnet front stays up, where a caddy site bound to it would take the
+# whole front down on the next start.
+#
+# The tracked copy at ~/strix/launchers/llama-swap-lan.service is the source of
+# truth and the unit path below is a symlink to it, so editing the file in the
+# repo IS editing the service:
+#   ln -s ~/strix/launchers/llama-swap-lan.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+# Validate with: systemd-analyze --user verify llama-swap-lan.service
+#
+# The address comes from LAN_BIND in ~/.config/llama-swap/env - the same file
+# llama-swap.service reads, and no `-` prefix here either - and never from the
+# repo: a home LAN address identifies the network the way a ts.net name does.
+# The empty check is the lesson caddy.service carries the hard way: an empty
+# bind value does not fail, it binds every interface, which is the exposure the
+# loopback pin exists to prevent.
+
+[Unit]
+Description=llama-swap LAN forwarder (LAN_BIND:8080 -> 127.0.0.1:8080)
+After=network-online.target llama-swap.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/llama-swap/env
+ExecStartPre=/bin/sh -c 'test -n "$LAN_BIND" || { echo "~/.config/llama-swap/env must set LAN_BIND" >&2; exit 1; }'
+# ${VAR} braces are required, not style: this systemd (261) passes a bare
+# $VAR through literally - measured with systemd-run, `[$HOME]` stayed literal
+# and `[${HOME}]` expanded. An unbraced name here fails the bind with
+# "Name or service not known" instead of opening the wrong interface, but it
+# fails on every start.
+ExecStart=/usr/bin/socat TCP-LISTEN:8080,bind=${LAN_BIND},reuseaddr,fork TCP:127.0.0.1:8080
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
