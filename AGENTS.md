@@ -286,12 +286,20 @@ so out loud when it refuses one (`24753 MiB free at 13:33`), with a guard that
 stops a reloaded `ls-*` container for the length of the probe rather than letting
 both land.
 
-## Serving the tailnet on 8081
+## Serving the tailnet on 8443
 
-Caddy (distro package, 2.11.3) fronts llama-swap for tailnet clients at
-`https://<node>.ts.net:8081`. It is **additive**: llama-swap still listens on
-`*:8080` in the clear, so this adds a TLS path and takes nothing away, and no
-change to caddy justifies a llama-swap restart. The node's name and address are not
+Caddy (distro package, 2.11.3) fronts two apps for tailnet clients on one
+listener, `https://<node>.ts.net:8443`: `/llama-swap/*` strips its prefix and goes
+to `127.0.0.1:8080`, `/grafana/*` keeps its prefix and goes to `127.0.0.1:3000`,
+and `/` answers an index of those two instead of redirecting to a guess. Strip
+versus keep is the apps' decision, not taste: llama-swap has no base-path setting,
+so the engine must see `/v1/…` whole, while grafana is configured with
+`GF_SERVER_SERVE_FROM_SUB_PATH=true` and checks the path it is handed - stripping
+there leaves it answering `/grafana/` URLs while being served `/`, which is a 404
+for everything. Grafana's two halves therefore move together. The front is
+**additive**: llama-swap still listens on `*:8080` in the clear, so this adds a
+TLS path and takes nothing away, and no change to caddy justifies a llama-swap
+restart. The node's name and address are not
 in the repo: `~/.config/caddy/env` (from `caddy/env.example`) supplies `TS_FQDN` and
 `TS_BIND`, the unit reads it with `EnvironmentFile=` and no `-` prefix, and the site
 binds `{$TS_BIND}` — an address, not the interface name, which this build cannot
@@ -303,7 +311,7 @@ Applying a caddy change is `systemctl --user reload caddy`: `ExecReload` is
 *Applying a change* does not bind this unit. It does bind `restart`, which drops
 the listener and then waits out a 300 s grace for connections in flight.
 
-Three things to know before editing `caddy/Caddyfile`, all measured (§15):
+Four things to know before editing `caddy/Caddyfile`, all measured (§15):
 
 - `caddy validate` never binds a socket, so it passes every address mistake in the
   file. Only a start finds them. `caddy fmt` rewrites `{$VAR}` as `${VAR}`.
@@ -311,7 +319,7 @@ Three things to know before editing `caddy/Caddyfile`, all measured (§15):
   ahostsv4 tailscale0` is empty. The tailnet IP is in the file; `tailscale ip -4`
   refreshes it, and a stale address is a unit that will not start rather than a
   server quietly open on the wrong interface. A hostname site address on its own
-  binds every local address, so the `bind` line is what keeps 8081 off the LAN.
+  binds every local address, so the `bind` line is what keeps 8443 off the LAN.
 - An **empty** placeholder is not caught by an absent file and does not fail:
   substitution yields nothing, `validate` says "Valid configuration", and the server
   that starts provisions no http listener at all — unit active, no error, nothing
@@ -337,15 +345,23 @@ temp dir and proves the pair against itself — cert and key public halves are t
 number, SAN is the name asked for — touching neither the live files nor caddy; it is
 also how to check the admin console has HTTPS enabled for the tailnet at all. The
 name comes from `TS_FQDN` in that same env file, so a clone without one fails with a
-sentence instead of issuing for the wrong host. A request to 8081 is a request to llama-swap: the
-resident-model rule in *Measuring without other clients in the sample* applies
-unchanged, and ignoring it costs a swap through this front as fast as through 8080.
+sentence instead of issuing for the wrong host. A request to `/llama-swap/*` here is
+a request to llama-swap: the resident-model rule in *Measuring without other clients
+in the sample* applies unchanged, and ignoring it costs a swap through this front as
+fast as through 8080.
+
+The front carries the router's key rule unchanged too, which is the point of it:
+caddy forwards `Authorization` and injects nothing, so through TLS
+`/llama-swap/v1/models` is 401 and 200-with-a-Bearer, `/llama-swap/health` is the 200
+that needs no credential, and `/llama-swap/ui/` answered 200 to `curl -u x:<key>`.
+A tailnet client that stopped working when the key went on is missing a key, not a
+certificate - and see *Who may call the router* before assuming the front broke.
 
 ## Who may call the router
 
 `:8080` sits on the wildcard address, so the LAN and the tailnet both shared an
 unauthenticated router: model names, client IPs and token counts were one GET
-away for anything on either network. caddy's 8081 front adds TLS, not permission.
+away for anything on either network. caddy's front adds TLS, not permission.
 `apiKeys` in `capacity-ttl.yaml` is the part that says no, since 2026-12-07.
 
 Measured on the live box, because `-validate` cannot answer this:
@@ -392,9 +408,11 @@ Clients that must present it, and where each keeps it:
   a rotation needs no pi restart - but a wrong value in it locks this session out
   at the next inference, so prove the string against `/v1/models` before
   restarting the router, not after.
-- a browser gets a Basic prompt for `/ui/`. llama-swap refuses cross-site Basic
-  with 403 by design, so a web app on another origin must send Bearer; whether
-  the prompt survives caddy on 8081 has not been tried from a browser.
+- a browser gets a Basic prompt for `/ui/`, and that path is proven through the
+  front: `/llama-swap/ui/` returns 200 to `curl -u x:<key>` over TLS. What has not
+  been tried from a browser is llama-swap's refusal of **cross-site** Basic with 403,
+  which is the rule a web app on another origin runs into and the reason such an app
+  must send Bearer.
 
 Rotation: keys are equivalent, with no per-key permissions or rate limits -
 append a second, restart, move clients, drop the first, and update `api-key`
