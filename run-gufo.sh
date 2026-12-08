@@ -3,7 +3,7 @@
 # counterpart of run-llama-swap.sh, which starts gufo through llama-swap.
 #
 #   ./run-gufo.sh                                        # flash-next, the quadlet's model
-#   ./run-gufo.sh 27b                                    # presets: flash-next | 27b | deepseek
+#   ./run-gufo.sh 27b                                    # presets: flash-next | 27b
 #   ./run-gufo.sh --list                                 # presets + the files behind them
 #   PORT=8090 ./run-gufo.sh deepseek                     # other published port
 #   ./run-gufo.sh flash-next --context 262144 --sessions 2   # rest passes to `gufo serve`
@@ -19,7 +19,7 @@
 #     -d '{"model":"Qwen3.8 Flash Next","messages":[{"role":"user","content":"hi"}]}'
 #
 # gufo keeps ONE resident model, so switching models means restarting this
-# script; llama-swap does that swap for you (gufo-27b, gufo-deepseek, ...).
+# script; llama-swap does that swap for you (gufo-27b, gufo-flash-next, ...).
 #
 # Extensions (docs/extensions.md): `ext` runs `gufo extension ...` in a
 # throwaway container - store only, no GPU, no port, no weights loaded - and
@@ -98,7 +98,7 @@ SERVE=(
   --reasoning-effort xhigh --preserve-thinking on
 )
 
-PRESETS=(flash-next 27b deepseek)
+PRESETS=(flash-next 27b)
 
 # preset -> the model + draft lines of gufo.container's Exec. Paths are the
 # in-container ones (/models), which is what gufo gets handed.
@@ -117,9 +117,10 @@ preset_flags() {
       --model /models/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_XL.gguf \
       --speculative dflash2 \
       --dflash-model /models/Qwen3.8-27B-GGUF/Qwen3.8-27B-DFlash2-Q4_K_M.gguf ;;
-    deepseek) printf '%s\n' \
-      --model /models/deepseek-v4-flash/DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf \
-      --dspark-model /models/deepseek-v4-flash/DeepSeek-V4-Flash-DSpark-support-0731.gguf ;;
+    # the deepseek preset left on 2026-12-08: gufo 0.41.0 dropped DeepSeek
+    # V4 Flash from the engine (gufo-org/gufo#1715), so the preset could only
+    # fail at load. The weights are still under /var/lib/models/llama/deepseek-
+    # v4-flash/; git history carries the preset.
     *) return 1 ;;
   esac
 }

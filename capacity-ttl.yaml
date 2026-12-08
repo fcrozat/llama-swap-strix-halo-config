@@ -118,18 +118,20 @@ macros:
     --spec-type draft-mtp --spec-draft-n-max 3 --cache-reuse 256 --cont-batching --ubatch-size 4096
   # yamllint enable rule:line-length
   gufo_cache: /var/cache/gufo
-  # installed by ./run-gufo.sh ext install. Two modules live here:
-  # deepseek41flash 0.5.1, which gufo-ds41 needs for --stream-experts (not a
-  # core `serve llm` option, so a skipped module is an "Unknown option" load
-  # error there), and lfm3 0.7.0, whose providers are the only runners for the
-  # five entries of the LFM3 family below - no lfm3 arch appears in
-  # `gufo --version`'s Built extensions list, so the module, not core, is what
-  # resolves those weights. A model loads a module only if its image's
-  # extension API matches the one it was built against, so after every
-  # `podman pull` this store reads "needs update" in gufo extension list until
-  # ./run-gufo.sh ext update runs - and /ready still answers 200 while the
-  # module is skipped. Inkling no longer belongs to this rule; inkling2 is
-  # built into the image since 0.37.0.
+  # installed by ./run-gufo.sh ext install. One module lives here: lfm3 0.8.0,
+  # whose providers are the only runners for the five entries of the LFM3
+  # family below - no lfm3 arch appears in `gufo --version`'s Built extensions
+  # list, so the module, not core, is what resolves those weights. A model
+  # loads a module only if its image's extension API matches the one it was
+  # built against, so after every `podman pull` this store reads "needs
+  # update" in gufo extension list until ./run-gufo.sh ext update runs - and
+  # /ready still answers 200 while the module is skipped. Two models have left
+  # this rule for the binary: inkling2 since 0.37.0, and deepseek41flash since
+  # 0.41.0, where it arrived in-tree at the same 0.7.0 the store carried from
+  # git. The store copy was removed 2026-12-08 rather than rebuilt - `ext
+  # update` on it would build a module back over the built-in - so gufo-ds41
+  # runs on the built-in now, whose --stream-experts and --expert-cache-bytes
+  # `serve llm --help` carries tagged (deepseek41) with nothing in the store.
   gufo_ext: ${home}/.local/share/gufo/extensions
   gufo_image: ghcr.io/gufo-org/toolboxes/gufo-runtime:latest
   # SSL_CERT_FILE: the image carries its CA bundle as one file OpenSSL does not
@@ -350,24 +352,13 @@ models:
     evict_cost: 40
     concurrencyLimit: 4
 
-  gufo-deepseek:
-    name: DeepSeek V4 Flash IQ2XXS (gufo, dspark)
-    useModelName: DeepSeek V4 Flash
-    cmd: |
-      ${gufo_run}
-      --model /models/deepseek-v4-flash/DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf --dspark-model /models/deepseek-v4-flash/DeepSeek-V4-Flash-DSpark-support-0731.gguf
-    cmdStop: podman stop ls-gufo-deepseek
-    checkEndpoint: /ready
-    proxy: http://localhost:${PORT}
-    # Measured 10:12: host trough 112875, and 112863 still gone after settling.
-    # gufo counts 101145 of that (gpu_device_used_mib=100324 of 122880); the 11
-    # GiB gap is host-side memory the engine does not claim - expert staging
-    # and its component cache. The claim takes the host figure, because that is
-    # the RAM the box is short of. At 113000 it co-resides with hipfire-4b
-    # only.
-    capacities: {mem: 113000}
-    evict_cost: 10
-    concurrencyLimit: 4
+  # REMOVED 2026-12-08 with gufo 0.41.0: the release drops DeepSeek V4 Flash
+  # from the engine (BREAKING, gufo-org/gufo#1715), so gufo-deepseek - claimed
+  # 113000 over a 2026-11-24 load that left the host at 112863, the engine
+  # counting 101145 of it - can no longer load on the image this config pulls.
+  # The 87 GiB under ${dir}/deepseek-v4-flash/ are unreadable by any engine
+  # here now; whether they are deleted is a separate decision. git history
+  # carries the entry.
 
   # deepseek41flash is a compiled module: rebuild it for each pulled image with
   # ./run-gufo.sh ext update, or gufo skips it with a warning and DS41 cannot
@@ -400,6 +391,16 @@ models:
   # and hands the OOM killer the choice of victim. The 2026-12-01 builds
   # remain under ~/.local/share/gufo/extensions/<name>/modules, so a rollback
   # to a pre-0.39.0 image would still find its modules.
+  #
+  # 2026-12-08, gufo 0.41.0: deepseek41flash became an in-tree model at the
+  # same 0.7.0 the store carried from git (franzmoca/ds41-gufo-extension
+  # 235c69c5), so the entry runs on the built-in now and the stale store
+  # module (built for extension API 0.3.67) was removed rather than rebuilt -
+  # `ext update` on a module the binary ships builds it back over the built-in.
+  # `serve llm --help` carries --stream-experts and --expert-cache-bytes
+  # tagged (deepseek41) with nothing in the store. The claim is untouched: it
+  # was measured on the git module's 0.7.0, and the clean re-take owed since
+  # 12-06 is now owed on the in-tree build too.
 
   gufo-ds41:
     name: DeepSeek V4.1 Flash IQ1_M (gufo, dspark, streamed experts)
@@ -810,20 +811,23 @@ models:
       # Qwen4-35B-A3B, and default. `-validate` refuses a duplicate alias
       # ("duplicate alias %s found in model:"), so it cannot shadow one.
       - default
-    # --speculative mtp, with --mtp-model naming an external sidecar since
-    # 2026-12-07: unsloth/Qwen4-35B-A3B-GGUF's MTP/mtp-Qwen4-35B-A3B-Q5_K.gguf
-    # (rev 36b23cec84baac33888468e2a2852c4db11593c1, 1685523936 bytes), kept
-    # in a repo-mirror directory the way flash-next keeps its own MTP sidecar -
-    # ${dir}/Qwen4-35B-A3B-GGUF/MTP/ - so the store-pinned qwen4-35b-a3b-q4/
-    # stays untouched. The file's header says general.architecture qwen4exp and
-    # carries qwen4exp.nextn_predict_layers, the same head family the main
-    # file's blk.40.nextn.* tensors carry. Before this, --mtp-model was absent
-    # and gufo's ResolveMtpPath auto-detected that embedded head; gufo's
-    # docs/models/qwen4-35b-a3b.md rates the built-in the recommended one -
-    # 82.1 tok/s with 56% of drafts kept, against the optional separate Q8_0
-    # sidecar's 75.9 / 51% - and Q5_K has no figure from gufo's docs nor from
-    # this box, so the draft rates in the journal belong to the built-in head
-    # until requests say otherwise.
+    # --speculative dflash2, with --dflash-model naming the store-pinned
+    # drafter since 2026-12-08: gufo 0.41.0 runs RadixArk's DFlash2 drafter on
+    # this model, and the store ships it with the weights -
+    # qwen4-35b-a3b-q4/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf, 240356608 bytes,
+    # fetched by `gufo model install` beside the refreshed shard 1 (Qwen's
+    # updated MTP weights, inside the main GGUF; `gufo model verify` ok). gufo's
+    # docs/models/qwen4-35b-a3b.md calls DFlash2 "the fastest way to run this
+    # model", and the answers are exactly the model's own - the drafter only
+    # guesses ahead and the model checks every guess. Aggregate tok/s, all
+    # users together, against the built-in MTP head: 135/125 at 1 user, 171/157
+    # at 2, 207/189 at 4, 242/220 at 8. The trade the docs name: past a
+    # 30,000-token prompt the MTP head is about 15% faster. This replaces the
+    # 2026-12-07 Q5_K sidecar (unsloth's MTP/mtp-Qwen4-35B-A3B-Q5_K.gguf,
+    # 1685523936 bytes, still on disk under ${dir}/Qwen4-35B-A3B-GGUF/MTP/ but
+    # no entry reads it now), and before that the built-in blk.40 head - which
+    # the refreshed weights still carry, so --speculative mtp stays a one-line
+    # revert if the numbers below ever say otherwise.
     #
     # --context 262144 at the end of cmd overrides the 131072 in the shared
     # gufo_serve_tail: gufo honours the last repeated flag, the same override
@@ -833,8 +837,8 @@ models:
       ${gufo_pod} --env GUFO_MODELS_DIR=/models ${gufo_image} ${gufo_serve_llm}
       ${gufo_sessions} ${gufo_serve_tail}
       --model qwen4-35b-a3b-q4
-      --speculative mtp
-      --mtp-model /models/Qwen4-35B-A3B-GGUF/MTP/mtp-Qwen4-35B-A3B-Q5_K.gguf
+      --speculative dflash2
+      --dflash-model /models/qwen4-35b-a3b-q4/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf
       --mmproj /models/qwen4-35b-a3b-q4/mmproj-BF16.gguf
       --served-model-name qwen4-35b-a3b
       --cache-ram-bytes 8589934592
@@ -898,7 +902,20 @@ models:
     # other session's uncontrolled requests: acceptance 74.3-76.3%, decode
     # 95.8-96.7 tok/s, against the built-in era's 63-71% and 74-86 - a
     # different drafter, not yet a measurement.
-    capacities: {mem: 75500}
+    #
+    # 2026-12-08: gufo 0.41.0, drafter moved to the store's DFlash2 (comment
+    # above). The file term shrinks - 229 MiB where the Q5_K sidecar was 1607
+    # - so the composed claim drops with it: 73500 + 229 = 73729, rounded up
+    # to 74000. The state term stays the assumption it has been: the 2120
+    # above KV belonged to the built-in head and DFlash2's own state is not
+    # known until a load reports it. The restart that applied it is the check,
+    # and the check held: state_reserved_mib=23320, the built-in head's figure
+    # exactly, speculative=dflash2 draft_limit=7, and across the load
+    # host_available 122007 -> 84566 against gpu_device_used 36732 - weights
+    # plus the drafter and little else, inside the 12-06 row's agreement.
+    # Still one load's word, not a pinned sweep, and the clean re-take owed
+    # since 12-06 still stands.
+    capacities: {mem: 74000}
     # No traffic history to price this on yet, so it starts where inkling sits:
     # mid-set, leaves before flash-next, keeps the small entries. Raise it when
     # the journal says who actually asks for it (TODO.md §2 is that count).
@@ -962,6 +979,12 @@ models:
   # lfm3-vl, lfm3-audio-asr, lfm3-audio-tts, d1) and no lfm3 arch appears in
   # `gufo --version`'s Built extensions list, so the module is their only
   # runner - unlike inkling2, which moved into the binary at 0.37.0.
+  #
+  # 2026-12-08, gufo 0.41.0 (extension API 0.3.76): the new image left this
+  # module stale (built for API 0.3.67), and ./run-gufo.sh ext update rebuilt
+  # the same git pin (53d92491, 0.8.0) against the new API - [installed,
+  # ready], the five loadable again with nothing changed here. lfm3 has no
+  # built-in arch, so unlike deepseek41flash the same day, the module stays.
 
   lfm3-1.7b:
     name: LFM3 1.7B Q8_0 (gufo)
