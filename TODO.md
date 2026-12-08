@@ -87,9 +87,11 @@ back described correctly, at 163 MiB rather than the 857 the sidecar weighs.
 moved once, down. The release drops DeepSeek V4 Flash from the engine (BREAKING,
 gufo-org/gufo#1715), so gufo-deepseek - the 113000 claim over a measured
 112863 - is removed rather than parked: an engine that dropped the arch has no
-re-enable date, and its 87 GiB under deepseek-v4-flash/ stay on disk until
-someone says otherwise (§14 kept weights for a later runner; here the config
-edit that would serve them has no engine to serve them on). The two modules
+re-enable date, and its 87 GiB under deepseek-v4-flash/ were deleted the same
+day, on decision (§14 kept weights for a later runner; here there is no engine
+for one, so the bytes were space before they were a fallback - unsloth's repo
+still hosts the files and a re-download is minutes at the measured 280 MB/s).
+The two modules
 §14 parked resolved in opposite directions: deepseek41flash arrived in-tree at
 the same 0.7.0 the store carried from git, so gufo-ds41 runs on the built-in
 and the stale store copy was removed, not updated; lfm3 0.8.0 rebuilt from the
@@ -1872,9 +1874,10 @@ And the paragraph above that kept gufo-deepseek is now the entry that is gone:
 so gufo-deepseek is removed from the served config, its tombstone in the
 file's history. The DeepSeek-V4-Flash weights this section kept "because a
 later runner is then a config edit away" are 87 GiB no engine here can read
-now; whether the bytes stay is a disk-space decision, not a serving one. The
-LFM2.5/LFM3 audio weights keep their reason: the lfm3 module is the only
-runner for those five, and it builds.
+now, and they were deleted on 2026-12-08 by decision - a disk-space call,
+not a serving one; unsloth's repo still hosts the files, so a re-download is
+minutes, not days. The LFM2.5/LFM3 audio weights keep their reason: the lfm3
+module is the only runner for those five, and it builds.
 
 ## 15. Caddy fronts the tailnet on 8081; `:8080` is unchanged
 
