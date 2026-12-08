@@ -83,6 +83,25 @@ could go stale, measured at load 41886 with three instruments agreeing inside
 are not resident at t0 (§13). Its vision is on and proven by an image that came
 back described correctly, at 163 MiB rather than the 857 the sidecar weighs.
 
+2026-12-08: gufo moved to 0.41.0 (extension API 0.3.76) and the served set
+moved once, down. The release drops DeepSeek V4 Flash from the engine (BREAKING,
+gufo-org/gufo#1715), so gufo-deepseek - the 113000 claim over a measured
+112863 - is removed rather than parked: an engine that dropped the arch has no
+re-enable date, and its 87 GiB under deepseek-v4-flash/ stay on disk until
+someone says otherwise (§14 kept weights for a later runner; here the config
+edit that would serve them has no engine to serve them on). The two modules
+§14 parked resolved in opposite directions: deepseek41flash arrived in-tree at
+the same 0.7.0 the store carried from git, so gufo-ds41 runs on the built-in
+and the stale store copy was removed, not updated; lfm3 0.8.0 rebuilt from the
+same git pin against 0.3.76, [installed, ready], the five LFM3 entries
+loadable again. Qwen4 moved to the DFlash2 drafter the release ships - the
+store model now carries it, 229 MiB against the Q5_K sidecar's 1607 - and the
+claim follows down to 74000 on the file term, the load's word on the state term
+owed at the restart (§13). Item 1's ranking is stale twice over now - it
+predates ds41's 12-05 un-parking and today's removal: the largest live claim is
+ds41's 121500, and that is what holds the 124000 ceiling up. Item 2's debt now
+stands against 0.41.0 for every gufo entry.
+
 Two open items, both the kind that look like nothing:
 
 1. **The pool ceiling cites an entry that is no longer served.** 124000 was set
@@ -1835,6 +1854,27 @@ pointed at an entry the file did not contain. They are restored as comments,
 byte-identical to what was removed (`f144015`). The weights stay on disk meanwhile - three
 converts of DeepSeek-V4-Flash and the LFM2.5/LFM3 audio weights - because a
 later runner is then a config edit away rather than another re-download.
+
+**2026-12-08, gufo 0.41.0 (extension API 0.3.76).** Both modules resolved, in
+opposite directions. deepseek41flash arrived in-tree at 0.7.0 - the same
+version the store carried from git (franzmoca/ds41-gufo-extension 235c69c5) -
+so `gufo --version` lists it under Built extensions, `serve llm --help` carries
+--stream-experts and --expert-cache-bytes tagged (deepseek41), and the stale
+store copy was removed rather than updated: `ext update` on a module the binary
+ships builds it back over the built-in. gufo-ds41 runs on the built-in now,
+its claim untouched and still owed its retake. lfm3 had no built-in arch;
+`ext update` rebuilt the same git pin (53d92491, 0.8.0) against 0.3.76 -
+[installed, ready] - and the five entries never left the served set, only
+stale for the hours between the image landing and the rebuild.
+
+And the paragraph above that kept gufo-deepseek is now the entry that is gone:
+0.41.0 drops DeepSeek V4 Flash from the engine (BREAKING, gufo-org/gufo#1715),
+so gufo-deepseek is removed from the served config, its tombstone in the
+file's history. The DeepSeek-V4-Flash weights this section kept "because a
+later runner is then a config edit away" are 87 GiB no engine here can read
+now; whether the bytes stay is a disk-space decision, not a serving one. The
+LFM2.5/LFM3 audio weights keep their reason: the lfm3 module is the only
+runner for those five, and it builds.
 
 ## 15. Caddy fronts the tailnet on 8081; `:8080` is unchanged
 
