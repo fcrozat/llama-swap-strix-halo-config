@@ -215,6 +215,9 @@ macros:
   # gives the same names. A mount-level macro, not a per-entry one, and the one
   # entry over it needs no module: core resolves both inkling2 layouts.
   inkling_dir: /models/Inkling-2-Mini-GGUF
+  # The DFlash2 drafter as a file macro, because the entry's flag line is
+  # otherwise 92 columns (0.41.0's named replacement for the removed DSpark).
+  inkling_dflash2: ${inkling_dir}/Inkling-2-Mini-DFlash2-Q4_K_M.gguf
   hipfire_cache: ${home}/hipfire-kcache
   hipfire_dir: /var/lib/models/hipfire
   # Upstream's own image: ghcr.io/warpfront/hipfire, `full` variant (labels
@@ -348,6 +351,10 @@ models:
     # Measured 10:15. gufo's own host_available_mib delta is 42834 and it says
     # gpu_device_used_mib=42036; the host trough was 44288, settled 44260. 17
     # GiB is weights and dflash2, the rest is 4 sessions over 131072 tokens.
+    # Retaken 2026-12-08 in a pinned clean window on 0.41.0: host peak 44417,
+    # engine 44333, device 40490 - the 44288 trough this was rounded from holds
+    # on the running build, so the claim stands. This entry runs the auto
+    # cache-ram default, so the peak is a floor and the margin covers it.
     capacities: {mem: 45000}
     evict_cost: 40
     concurrencyLimit: 4
@@ -522,6 +529,11 @@ models:
     capabilities:
       in: [text, image]
       out: [text]
+    # Retaken 2026-12-08 in a pinned clean window on 0.41.0: cold first-answer
+    # peak 98806 (engine 94238, device 92275). That is the floor, not the bill -
+    # this entry runs the auto cache-ram default (capped 32 GiB), and 98806 sits
+    # ~13 GiB under the 111.8 GiB warm resident set this claim prices, exactly
+    # the gap a not-yet-filled cache makes. The claim stands at 112000.
     capacities: {mem: 112000}
     # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
     evict_cost: 50
@@ -695,11 +707,27 @@ models:
     useModelName: inkling-2-mini
     aliases:
       - Inkling-2-Mini
+    # 0.41.0 removed the DSpark drafter, and the line this replaced -
+    # --speculative dspark --dspark-model .../dspark-Inkling-2-Mini-Q8_0.gguf -
+    # became a load_failed ("the DSpark drafter was removed; use DFlash2").
+    # Found by the 2026-12-08 sweep's undrove row, not by reading the release
+    # notes. The drafter stays: 06f48aa measured it a win on the 0.37.0
+    # built-in (acceptance 52.0-89.3% against the ~23 tok/s the same shapes
+    # read without the flag), so this migrates to the engine's named
+    # replacement rather than dropping to prompt-lookups. The file came
+    # straight from gufo-org/Inkling-2-Mini-DFlash2-GGUF@96e0310 - 300207584
+    # bytes, sha256
+    # cdc7f89ee6e257a3639ec2a2eec202931ad83ef5c757d7885f6f32b4173ed421,
+    # verified against the repo's LFS pin - because a store install of
+    # inkling-2-mini would move 18.6 GB to duplicate the weights already
+    # mirrored in ${inkling_dir}, which the comment above rejects. The 50000
+    # claim below predates this drafter; the 2026-12-08 sweep re-measured the
+    # DFlash2 shape and recomposed it to 49500 (see the claim note below).
     cmd: |
       ${gufo_run}
       --model ${inkling_dir}/Inkling-2-Mini-UD-Q4_K_XL.gguf
       --mmproj ${inkling_dir}/mmproj-Inkling-2-Mini-Q8_0.gguf
-      --speculative dspark --dspark-model ${inkling_dir}/dspark-Inkling-2-Mini-Q8_0.gguf
+      --speculative dflash2 --dflash-model ${inkling_dflash2}
       --cache-ram-bytes 8589934592
       --temperature 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
     cmdStop: podman stop ls-gufo-inkling
@@ -761,10 +789,18 @@ models:
     # a clean trough. The claim stays safe in the direction that matters -
     # an overestimate is pool the router holds back, never a load it permits
     # that the box cannot hold.
+    # 2026-12-08 pinned sweep, clean window, DFlash2 drafter attached: the load
+    # read host peak 40968 (engine 40915, device 37140) - within 120 MiB of the
+    # 41087 the drafter-off retake recorded, so DFlash2's host term is ~0 and
+    # the +700 the DSpark drafter carried is superseded, not added. Recomposed
+    # the documented way, load plus the full --cache-ram-bytes bound that fills
+    # after it: 40968 + 8192 = 49160, rounded up to 49500. This is the
+    # re-measurement the 50000 was waiting on; the sweep's suggested 41000 is
+    # the cold floor with the cache bound not yet resident, not the bill.
     capabilities:
       in: [text, image]
       out: [text]
-    capacities: {mem: 50000}
+    capacities: {mem: 49500}
     # Bring-back is measured, not assumed: 60.6 s on a cold page cache (a load
     # that still had the drafter attached; the 16.4 GiB read dominates) and
     # 17-18 s warm. That is the
@@ -921,6 +957,13 @@ models:
     # plus the drafter and little else, inside the 12-06 row's agreement.
     # Still one load's word, not a pinned sweep, and the clean re-take owed
     # since 12-06 still stands.
+    # 2026-12-08: the owed re-take is done - a pinned clean window on 0.41.0
+    # read host peak 41245 (engine 41159, device 36248), state_reserved_mib
+    # 23320 unchanged, and host ~ engine with device lower, the same agreement
+    # this composition rests on. It confirms the composed worst case; it does
+    # not lower it. The sweep's suggested 41500 is the cold load with the 8192
+    # cache bound not yet resident - the peak-read-as-bill the comment above
+    # rules out. The claim stays 74000.
     capacities: {mem: 74000}
     # No traffic history to price this on yet, so it starts where inkling sits:
     # mid-set, leaves before flash-next, keeps the small entries. Raise it when
@@ -1185,10 +1228,14 @@ models:
     # sweep's meminfo-based trough was not trustworthy in that window - the
     # baseline sat mid-drain of the flash-next unload and never moved - so
     # the claim rests on the engine's own delta, the repo's preferred method.
+    # Retaken 2026-12-08 in a pinned clean window on 0.41.0: host peak 5670,
+    # engine 5590, device 5172. The larger instrument (5670) now exceeds the
+    # 5500 the old engine delta rounded to, so the claim rises with the method:
+    # 5670 rounded up to 6000.
     capabilities:
       in: [audio]
       out: [text]
-    capacities: {mem: 5500}
+    capacities: {mem: 6000}
     evict_cost: 5
     concurrencyLimit: 2
 
@@ -1218,7 +1265,9 @@ models:
     # 109015 (delta 6271 MiB) with gpu_device_used_mib 6124 at load_completed.
     # The larger figure is what the claim rests on, rounded up: 6500. Same
     # method and same caveat as the asr entry: the engine's own delta, not
-    # the sweep's meminfo row.
+    # the sweep's meminfo row. Retaken 2026-12-08 in a pinned clean window on
+    # 0.41.0: host peak 6352, engine 6293, device 6124 - the larger instrument
+    # rounds to the 6500 the claim already is. Stands.
     capabilities:
       in: [text]
       out: [audio]
@@ -1302,7 +1351,9 @@ models:
     # voice path here is a table lookup where Base's is an encoder pass.
     # Base's 6271 MiB delta is therefore an upper bound on this shape, and 6500
     # is that bound rounded up. Second-hand either way - the block above and
-    # TODO.md §10.
+    # TODO.md §10. Measured directly 2026-12-08 in a pinned clean window on
+    # 0.41.0: host peak 6162, engine 6075, device 5814 - under Base's 6271 and
+    # under the 6500 bound, as the no-speaker-encoder argument predicts.
     capabilities:
       in: [text]
       out: [audio]
@@ -1332,7 +1383,9 @@ models:
     # Same inheritance as qwen3-tts-customvoice and the same reasons: identical
     # shard size, identical speech tokenizer and arch, no speaker encoder (Base
     # only), so Base's 6271 MiB measured delta bounds this shape and 6500 is
-    # that bound rounded up. Not measured here; TODO.md §10.
+    # that bound rounded up. Not measured here; TODO.md §10. Measured directly
+    # 2026-12-08 in a pinned clean window on 0.41.0: host peak 6031, engine
+    # 5951, device 5814 - under Base's bound and under the 6500 claim. Stands.
     capabilities:
       in: [text]
       out: [audio]

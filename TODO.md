@@ -372,6 +372,37 @@ form, what a voice clone returns) are engine behaviour as well as memory, and
 §10 confirms only that `serve asr`, `serve tts` and `serve decision` still exist
 in 0.40.0 - the one thing known about them since.
 
+**Resolved 2026-12-08.** `run-mem-sweep.sh` took a pinned clean window per
+entry on 0.41.0 - loopback bind, pool verified empty and settled, no foreign
+`capacity:` line in any window - and every row came back clean, none voided.
+The table above is the 0.40.0 one and is stale in two ways: `gufo-deepseek`
+(113000) is gone, removed with the engine when 0.41.0 dropped DeepSeek V4 Flash
+(gufo#1715), and `gufo-qwen4-35b-a3b` took its slot. The eight measured were
+qwen4, 27b, inkling, flash-next and the four audio services. Two claims moved,
+six were confirmed: **inkling 50000 -> 49500** (its first measurement on any
+build, and on the DFlash2 drafter that replaced the DSpark one 0.41.0 removed -
+load 40968 plus the 8192 cache bound, the +700 DSpark allowance superseded),
+and **qwen3-asr 5500 -> 6000** (the one claim under tonight's measurement,
+5670). The other six stand because the sweep's suggested column is the cold
+first-answer floor, not the bill: qwen4's 74000, 27b's 45000 and flash-next's
+112000 are composed worst cases the night's instruments confirm (qwen4
+`state_reserved_mib=23320` unchanged, host ~ engine with device lower), and the
+three TTS variants measure 6031-6352 under their 6500 bound. Both findings
+above are answered for these eight: every one has now been proven to load on
+the running build, and inkling no longer rests on an unmeasured claim.
+
+One entry the table never listed still owes a 0.41.0 figure: **gufo-ds41**
+(121500, the largest live claim), which tonight's sweep did not take and which
+has not been loaded since the 12-08 18:15 upgrade. It is not a casualty the way
+inkling was. Its weights and DSpark draft are intact on disk; 0.41.0 still
+serves every flag it rides - `--speculative dspark` and `--dspark-model` are
+listed, and `--stream-experts` is core now (tagged deepseek41 in `gufo serve
+llm --help`), which is why the deepseek41flash module came out of the store
+without taking the entry down. Its 121500 is the 12-06 0.7.0 retake (peak
+121322), not the 122930 that set the ceiling. What it lacks is a load on 0.41.0
+itself, and that wants its own window - at 121500 it loads alone or evicts the
+box, and the 12-06 retake tripped the sweep's FLOOR at a 906 MiB trough.
+
 
 ## 2. Decide whether flash-next exclusivity is acceptable
 
@@ -1767,6 +1798,15 @@ so the load was driven by the session's own reconnect and read from
 `load_completed`, not a sweep trough. And it is one load from a settled pool,
 not the four-sessions-at-full-context figure item 2 wants; the claim is still
 the composed worst case, now at 256k.
+
+**2026-12-08: the pinned window this lacked has been taken.** A clean
+`run-mem-sweep.sh` window on 0.41.0 read host peak 41245 (engine 41159, device
+36248) with `state_reserved_mib=23320`, and host ~ engine with device lower -
+the same agreement this composition rests on. It confirms the composed 74000
+and does not lower it; the sweep's suggested 41500 is the cold load with the
+8192 cache bound not yet resident, the peak-read-as-bill the entry's comment
+rules out. The four-sessions-at-full-context figure item 2 wants is still not
+taken.
 
 ### Still open on this entry
 
