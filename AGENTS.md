@@ -504,16 +504,20 @@ Traps around gufo:
   extensions` list is what is compiled into the binary, and an arch that came
   to this box as a module can move inside it: `inkling2 0.1.0` is built in as
   of 0.37.0 (extension API 0.3.47), so `gufo-inkling` runs on core with no
-  module, and `gufo model list` offers `inkling-2-mini` from the built-in. The
-  installed module of that name is then the thing to remove -
+  module, and `gufo model list` offers `inkling-2-mini` from the built-in.
+  `deepseek41flash 0.7.0` followed at 0.41.0 (API 0.3.76), in-tree at the same
+  version the store carried from git, so `gufo-ds41` runs on the built-in too.
+  The installed module of that name is then the thing to remove -
   `./run-gufo.sh ext remove <name>`, store only - not to rebuild: gufo skips it
   while it is stale, and `ext update` would build it back over the built-in.
   `--mmproj` moved the same way and is a core `serve llm` option now, which is
   why the entry keeps it with no module installed.
 - After `podman pull`, run `./run-gufo.sh ext update` for whatever the store
-  still holds - two modules today: `deepseek41flash`, which `gufo-ds41` needs
-  because `--stream-experts` is not a core option, and `lfm3`, which is the only
-  runner for the five LFM3 entries since no lfm3 arch appears in the Built list.
+  still holds - one module today: `lfm3`, which is the only runner for the five
+  LFM3 entries since no lfm3 arch appears in the Built list. `deepseek41flash`
+  left this rule at 0.41.0 (built-in, its store copy removed 2026-12-08 rather
+  than updated), and `gufo-ds41`'s `--stream-experts` is a built-in extension
+  option now - `serve llm --help` carries it tagged `(deepseek41)`.
   A stale module takes down everything that needs it, not one entry, and says so
   only as a warning: both `not built for this gufo` lines sat in an otherwise
   healthy `ls-gufo-flash-next` for two days - image of 2026-11-29, store rebuilt
