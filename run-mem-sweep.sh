@@ -95,6 +95,22 @@ for a in "$@"; do
 done
 [ -f "$CONFIG" ] || { echo "no config at $CONFIG (set CONFIG=)" >&2; exit 2; }
 
+# Every route but /health has required an API key since 2026-12-07 (AGENTS.md,
+# "Who may call the router"), and this script drives /v1 and /api, so it carries
+# one too: the environment the unit was started with, else the file prometheus
+# and the activity exporter read. Refuse without it rather than 401 into an
+# abort - the first run after the key landed did exactly that, and the unload it
+# 401'd left the pool full, which the guard then (correctly) refused to measure.
+API_KEY=${LLAMA_SWAP_API_KEY:-}
+if [ -z "$API_KEY" ] && [ -r "${HOME}/.config/llama-swap/api-key" ]; then
+  API_KEY=$(head -n1 "${HOME}/.config/llama-swap/api-key")
+fi
+[ -n "$API_KEY" ] || {
+  echo "no API key: export LLAMA_SWAP_API_KEY or populate ~/.config/llama-swap/api-key" >&2
+  exit 2
+}
+export API_KEY
+
 DROPIN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/systemd/user/llama-swap.service.d/loopback.conf
 PIN=${PIN_LISTEN:-127.0.0.1:8080}   # what the pinned unit listens on, and what we probe
 MEM=${MEM:-}
@@ -149,6 +165,7 @@ take_window() {
   echo "=== emptying the pool (the eviction everyone pays for) ==="
   for n in $(resident); do
     curl -s -m 90 -o /dev/null -w "unload ${n}: %{http_code}\n" \
+      -H "Authorization: Bearer $API_KEY" \
       -X POST "http://$PIN/api/models/unload/${n#ls-}"
   done
   for _ in $(seq 1 90); do [ -z "$(resident)" ] && break; sleep 2; done
@@ -209,6 +226,7 @@ of the config, so this cannot go stale against it the way a hardcoded list does.
 import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
 
 SWAP = "http://127.0.0.1:8080"
+API_KEY = os.environ["API_KEY"]
 MEM = os.environ["MEM"]
 CONFIG = os.environ["CONFIG"]
 RUN = os.environ.get("RUN") == "1"
@@ -265,10 +283,28 @@ def resident():
 
 def post(path, obj, timeout=300):
     req = urllib.request.Request(SWAP + path, data=json.dumps(obj).encode(),
-                                 headers={"Content-Type": "application/json"},
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Bearer " + API_KEY},
                                  method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
+
+
+def unload(entry):
+    """POST the unload and return the status. Through urllib, not a shell curl:
+    the first version of this went through sh() with the header in single
+    quotes, where the subprocess shell does not expand $API_KEY - the header
+    went out as the literal string "$API_KEY", the unload 401'd, sh() swallowed
+    it, and the container sat resident through the whole window while the sweep
+    read it as a foreign load. A failed unload is now visible, not silent."""
+    req = urllib.request.Request(SWAP + f"/api/models/unload/{entry}",
+                                 headers={"Authorization": "Bearer " + API_KEY},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return r.status
+    except Exception as e:
+        return f"unload failed: {type(e).__name__}: {e}"
 
 
 def evictions(since):
@@ -371,7 +407,7 @@ def measure(entry):
             if a < watch["low"]:
                 watch["low"], watch["at"] = a, time.time()
             if FLOOR and a < FLOOR:
-                sh(f"curl -s -m 90 -o /dev/null -X POST {SWAP}/api/models/unload/{entry}")
+                print(f"  {unload(entry)}", flush=True)
                 print(f"  GUARD: MemAvailable fell to {a} MiB (floor {FLOOR}) - "
                       f"unloaded {entry}", flush=True)
                 return
@@ -401,7 +437,9 @@ def measure(entry):
     trough = min(trough, watch["low"])
     settled = max(plateau, trough)
     eng = engine_lines(entry)             # before the unload, or it is gone
-    sh(f"curl -s -m 90 -o /dev/null -X POST {SWAP}/api/models/unload/{entry}")
+    us = unload(entry)
+    if not (isinstance(us, int) and us == 200):
+        print(f"  {entry}: {us}", flush=True)
     return {"base": base, "trough": trough, "settled": settled, "peak": base - trough,
             "resid": base - settled, "answered": answered, "how": how,
             "guard": watch["low"] if (FLOOR and watch["low"] < FLOOR) else None, **eng}
@@ -426,9 +464,26 @@ if not RUN:
         print(f"REFUSE: pool not empty ({resident()}) - run it inside the window")
     sys.exit(0)
 
+def wait_empty(limit_s=90):
+    """The unload is graceful: a stopped container can still be listed for
+    seconds while it releases tens of GiB of device memory (observed ~10 s on
+    qwen4). The 21:29 window unloaded a row's model and the next row's empty-pool
+    check read the still-stopping container as a foreign load a second later, and
+    the sweep stopped after one entry. Wait the container out before looking
+    again; a truly foreign model never drains, and the check below still stops
+    the sweep on it."""
+    for _ in range(limit_s // 2):
+        if not resident():
+            return True
+        time.sleep(2)
+    return not resident()
+
+
 rows = []
 for e in plan:
     since = time.time()
+    if resident():
+        wait_empty()
     if resident():
         print(f"  {e}: pool is not empty ({resident()}), stopping the sweep")
         break
