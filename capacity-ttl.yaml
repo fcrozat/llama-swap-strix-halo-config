@@ -356,13 +356,17 @@ models:
   # from the engine (BREAKING, gufo-org/gufo#1715), so gufo-deepseek - claimed
   # 113000 over a 2026-11-24 load that left the host at 112863, the engine
   # counting 101145 of it - can no longer load on the image this config pulls.
-  # The 87 GiB under ${dir}/deepseek-v4-flash/ are unreadable by any engine
-  # here now; whether they are deleted is a separate decision. git history
-  # carries the entry.
+  # The 87 GiB under ${dir}/deepseek-v4-flash/ were unreadable by any engine
+  # here and were deleted the same day, on decision: unsloth's repo still
+  # hosts the files, so a re-download is minutes. git history carries the
+  # entry.
 
   # deepseek41flash is a compiled module: rebuild it for each pulled image with
   # ./run-gufo.sh ext update, or gufo skips it with a warning and DS41 cannot
-  # load. IQ1_M is 112.4 GiB of weights, so --stream-experts keeps the dense
+  # load. (No longer: 0.41.0 moved it into the binary and the store copy was
+  # removed 2026-12-08 - the dated note at the end of this block is the current
+  # rule, and `ext update` on it would build a module back over the built-in.)
+  # IQ1_M is 112.4 GiB of weights, so --stream-experts keeps the dense
   # part resident and pages the 384 routed experts from SSD, filling most of
   # what is left as cache. The Engram table (103 GiB, linked as shard 00006) is
   # read from SSD and never resident.
