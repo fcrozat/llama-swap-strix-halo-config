@@ -828,10 +828,12 @@ models:
     # at 2, 207/189 at 4, 242/220 at 8. The trade the docs name: past a
     # 30,000-token prompt the MTP head is about 15% faster. This replaces the
     # 2026-12-07 Q5_K sidecar (unsloth's MTP/mtp-Qwen4-35B-A3B-Q5_K.gguf,
-    # 1685523936 bytes, still on disk under ${dir}/Qwen4-35B-A3B-GGUF/MTP/ but
-    # no entry reads it now), and before that the built-in blk.40 head - which
-    # the refreshed weights still carry, so --speculative mtp stays a one-line
-    # revert if the numbers below ever say otherwise.
+    # 1685523936 bytes), deleted 2026-12-08 by decision now that no entry
+    # reads it - the mirror directory it lived in went with it, and unsloth's
+    # repo still hosts the file, so getting it back is seconds at the measured
+    # rate. The built-in blk.40 head needs no file of its own: the refreshed
+    # weights still carry it, so --speculative mtp stays a one-line revert if
+    # the numbers below ever say otherwise.
     #
     # --context 262144 at the end of cmd overrides the 131072 in the shared
     # gufo_serve_tail: gufo honours the last repeated flag, the same override
