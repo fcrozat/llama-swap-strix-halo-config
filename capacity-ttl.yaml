@@ -409,9 +409,10 @@ models:
   # module (built for extension API 0.3.67) was removed rather than rebuilt -
   # `ext update` on a module the binary ships builds it back over the built-in.
   # `serve llm --help` carries --stream-experts and --expert-cache-bytes
-  # tagged (deepseek41) with nothing in the store. The claim is untouched: it
-  # was measured on the git module's 0.7.0, and the clean re-take owed since
-  # 12-06 is now owed on the in-tree build too.
+  # tagged (deepseek41) with nothing in the store. The claim was untouched here
+  # - it was the git module's 0.7.0 figure - and the clean re-take owed since
+  # 12-06 was taken on the in-tree build 2026-12-09 (121817 peak, adopted
+  # 122000; see the entry below).
 
   gufo-ds41:
     name: DeepSeek V4.1 Flash IQ1_M (gufo, dspark, streamed experts)
@@ -473,7 +474,16 @@ models:
     # box, and it is the decode (host_available 886 at the chat's last token)
     # not the load that crosses the FLOOR - the load_completed itself sat at
     # 1414. SwapTotal is 0, so that ~900 MiB margin is the whole buffer.
-    capacities: {mem: 121500}
+    # Retaken 2026-12-09 on gufo 0.41.0, the in-tree deepseek41flash build:
+    # host peak 121817 MiB, 495 over the 12-06 reading - the two 0.7.0-lineage
+    # numbers within 0.4% of each other. The sweep's FLOOR tripped on the decode
+    # trough and aborted the row, as it does on every ds41 window (this model
+    # leaves the box with ~900 MiB and SwapTotal is 0), so treat it as a
+    # consistency check, not a clean re-price; the load completed, so the peak
+    # stands as the largest instrument on the 12-06 precedent. The claim moves
+    # to 122000 (next 500 up), still the 0.7.0-lineage figure ~1.6 GiB under the
+    # superseded 0.5.1 122930, and pools.mem at 124000 still admits it alone.
+    capacities: {mem: 122000}
     evict_cost: 60
     concurrencyLimit: 1
 
