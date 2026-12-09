@@ -11,8 +11,10 @@ gufo-ds41 122000, measured 122002 - the first entry found claiming less than it
 costs, and it now declares the measurement (§2). Retaken 2026-12-01 on gufo
 0.7.0 with deepseek41flash 0.5.1 at 122930, declared 123000, parked with its
 module 2026-12-04 (§14); un-parked 2026-12-05 as the module reached 0.7.0, and
-retaken 2026-12-06 at a 121322 peak - the bump is visible in memory - so it now
-declares 121500. Four more - the `hipfire-*` set - are composed
+retaken 2026-12-06 at a 121322 peak - the bump is visible in memory -
+declaring 121500, and again 2026-12-09 on 0.41.0 at a 121817 peak (a FLOOR-
+aborted row, the peak standing on the 12-06 precedent) so it now declares
+122000. Four more - the `hipfire-*` set - are composed
 from the engine's own load lines, which is a different method and says so in
 the entry (section 5). The other ten were claims, and flash-next was
 3.3x under-declared until someone measured it; §1 has the figures. gufo-inkling
@@ -391,17 +393,21 @@ three TTS variants measure 6031-6352 under their 6500 bound. Both findings
 above are answered for these eight: every one has now been proven to load on
 the running build, and inkling no longer rests on an unmeasured claim.
 
-One entry the table never listed still owes a 0.41.0 figure: **gufo-ds41**
-(121500, the largest live claim), which tonight's sweep did not take and which
-has not been loaded since the 12-08 18:15 upgrade. It is not a casualty the way
-inkling was. Its weights and DSpark draft are intact on disk; 0.41.0 still
-serves every flag it rides - `--speculative dspark` and `--dspark-model` are
-listed, and `--stream-experts` is core now (tagged deepseek41 in `gufo serve
-llm --help`), which is why the deepseek41flash module came out of the store
-without taking the entry down. Its 121500 is the 12-06 0.7.0 retake (peak
-121322), not the 122930 that set the ceiling. What it lacks is a load on 0.41.0
-itself, and that wants its own window - at 121500 it loads alone or evicts the
-box, and the 12-06 retake tripped the sweep's FLOOR at a 906 MiB trough.
+The one entry the table never listed - **gufo-ds41**, the largest live
+claim - was taken in its own window the same night. It is not a casualty the
+way inkling was: its weights and DSpark draft are intact on disk, and 0.41.0
+still serves every flag it rides (`--speculative dspark` and `--dspark-model`
+listed; `--stream-experts` core now, tagged deepseek41), which is why the
+deepseek41flash module came out of the store without taking the entry down.
+The load peaked at **121817 MiB** - 495 over the 12-06 0.7.0 retake's 121322,
+the two 0.7.0-lineage readings within 0.4% - and the sweep's FLOOR tripped on
+the decode trough and aborted the row, as it does on every ds41 window (the
+model leaves the box with ~900 MiB and SwapTotal is 0). The load completed, so
+the peak stands as the largest instrument on the 12-06 precedent, and the claim
+is adopted at **122000** (next 500 up). It stays a consistency check rather
+than a clean re-price, and the 0.7.0-lineage figure ~1.6 GiB under the
+superseded 0.5.1 122930 that set the ceiling; pools.mem at 124000 still admits
+it alone.
 
 
 ## 2. Decide whether flash-next exclusivity is acceptable
