@@ -113,7 +113,7 @@ macros:
   # not fit, and 65536 has been measured on exactly one of these eight.
   # yamllint disable rule:line-length
   run: |
-    podman run --pull always --rm --replace --name ls-${MODEL_ID} --device /dev/dri --device /dev/kfd --group-add video --group-add render --security-opt seccomp=unconfined --ulimit memlock=-1:-1 --volume ${dir}:/models:ro --publish 127.0.0.1:${PORT}:9941 ${image} llama-server --host 0.0.0.0 --port 9941 --alias ${MODEL_ID} -dev ROCm0 -ngl 999 --spec-draft-device ROCm0 --spec-draft-ngl 99 --ctx-size 65536 --load-mode dio --lazy-mode on-direct --kv-unified --cache-type-k f16 --cache-type-v f16 --flash-attn on --fit off --batch-size 16384 --jinja
+    podman run --pull=newer --rm --replace --name ls-${MODEL_ID} --device /dev/dri --device /dev/kfd --group-add video --group-add render --security-opt seccomp=unconfined --ulimit memlock=-1:-1 --volume ${dir}:/models:ro --publish 127.0.0.1:${PORT}:9941 ${image} llama-server --host 0.0.0.0 --port 9941 --alias ${MODEL_ID} -dev ROCm0 -ngl 999 --spec-draft-device ROCm0 --spec-draft-ngl 99 --ctx-size 65536 --load-mode dio --lazy-mode on-direct --kv-unified --cache-type-k f16 --cache-type-v f16 --flash-attn on --fit off --batch-size 16384 --jinja
   moe: |
     --spec-type draft-mtp --spec-draft-n-max 3 --cache-reuse 256 --cont-batching --ubatch-size 4096
   # yamllint enable rule:line-length
@@ -137,7 +137,7 @@ macros:
   # SSL_CERT_FILE: the image carries its CA bundle as one file OpenSSL does not
   # pick up on its own, so registry fetches warn "unable to get local issuer".
   gufo_pod: >-
-    podman run --pull always --rm --replace --name ls-${MODEL_ID} --device
+    podman run --pull=newer --rm --replace --name ls-${MODEL_ID} --device
     /dev/dri --device /dev/kfd --group-add keep-groups --ulimit memlock=-1
     --userns keep-id:uid=1000,gid=1000 --volume ${dir}:/models:ro --volume
     ${gufo_cache}:/gufo_cache:rw,z --volume
