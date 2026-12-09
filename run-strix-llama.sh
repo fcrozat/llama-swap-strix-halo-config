@@ -29,7 +29,7 @@ unset GGML_HIP_ENABLE_UNIFIED_MEMORY GGML_CUDA_ENABLE_UNIFIED_MEMORY || true
 # (ROCm). They override the same key in strix-models.ini for *every* model, so
 # anything about loading, memory or scheduling stays in the ini.
 exec podman run \
-  --pull always \
+  --pull=newer \
   --name "$NAME" --replace --rm \
   --device /dev/dri --device /dev/kfd \
   --group-add video --group-add render \
