@@ -131,6 +131,13 @@ Two open items, both the kind that look like nothing:
    what is unproven is that the eight still *load*, which is exactly what §14
    warns about. §1's last subsection lists them in the order to take them.
 
+2026-12-09: item 2 is closed; item 1 is the one left. The eight were measured
+in the 12-08 sweep (§1's *After 0.40.0* subsection), and the entry the table
+never listed - gufo-ds41, the largest live claim - took its own window: peak
+121817 on the in-tree 0.41.0 build, adopted at 122000. The largest live claim
+is therefore 122000, not the 121500 the 12-08 note carried, and that is what
+still holds the 124000 ceiling up. None of this moves item 1.
+
 ## 1. The ten entries that were guesses, measured
 
 Measured on 2026-11-24, swap pinned to loopback for the whole window (AGENTS.md,
