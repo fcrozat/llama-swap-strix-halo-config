@@ -1044,6 +1044,15 @@ models:
   # the same git pin (53d92491, 0.8.0) against the new API - [installed,
   # ready], the five loadable again with nothing changed here. lfm3 has no
   # built-in arch, so unlike deepseek41flash the same day, the module stays.
+  #
+  # 2026-12-13, gufo 0.42.0 (extension API 0.3.92): the same story a fourth
+  # time. The image is :latest, so 0.42.0 arrived by pull and left this module
+  # stale against 0.3.76; 21 container starts over two days logged "not built
+  # for this gufo" while these five stayed served and unable to load, and no
+  # request reached one. ./run-gufo.sh ext update rebuilt the same git pin
+  # against 0.3.92 - [installed, ready], nothing changed here. Not yet proven
+  # to load: that means asking for one of the five, and the router would evict
+  # the resident model to do it.
 
   lfm3-1.7b:
     name: LFM3 1.7B Q8_0 (gufo)

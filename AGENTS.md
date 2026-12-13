@@ -526,14 +526,24 @@ Traps around gufo:
   fails as an "Unknown option" load error. Nothing announces the skip to a
   client: `/ready` still answers 200
   and the server only logs `extension <name> is not built for this gufo`, so
-  read that log after a pull rather than trusting the health check. The update
-  needs no window - store only, no GPU, no port, and a running server keeps the
-  set it already loaded - but it moves a registry install to the release the
-  registry reviews, so it is a version bump as well as a rebuild: that one went
-  0.3.0 -> 0.5.1 and 0.6.2 -> 0.7.0. Read the entry's measured claims before
-  quoting them across a bump, since they belong to the version that was loaded
-  when they were taken. `gufo --version` names the build and the extension API
-  it speaks; read both before trusting a module list.
+  read that log after a pull rather than trusting the health check. 0.42.0 is
+  the fourth pull to leave the store stale, after 0.36.0, 0.40.0 and 0.41.0:
+  `lfm3` went stale against extension API 0.3.92, 21 container starts logged
+  the warning across two days while the five LFM3 entries stayed served and
+  unable to load, and `ext update` on the same git pin put them back with no
+  edit to the config - the pin declares `api_version: ">= 0.3.65"`, no upper
+  bound, so the declaration never objected while the compiled module did. Note
+  what let it run unseen: `gufo_image` is the floating `:latest` where
+  `hipfire_image` and `faf_image` pin a tag, so the engine version here moves
+  with a pull and not with an edit, and nothing in this tree announces it.
+  The update needs no window - store only, no GPU, no port, and a running
+  server keeps the set it already loaded - but it moves a registry install to
+  the release the registry reviews, so it is a version bump as well as a
+  rebuild: that one went 0.3.0 -> 0.5.1 and 0.6.2 -> 0.7.0. Read the entry's
+  measured claims before quoting them across a bump, since they belong to the
+  version that was loaded when they were taken. `gufo --version` names the
+  build and the extension API it speaks; read both before trusting a module
+  list.
 - A module the image cannot build at all is worse than a stale one, and
   `ext list` says so in its own words ("no reviewed release supports linux and
   extension API x.y.z") rather than as `needs update`. Read the whole list after
