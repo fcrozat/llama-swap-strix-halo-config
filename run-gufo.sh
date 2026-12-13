@@ -145,9 +145,16 @@ view() {
 # only the host copy counts: the box's own /var is a dead end there (its root can
 # write it, and podman on the host would just create a root-owned one). The hint
 # needs a host shell since sudo on the host asks for a password.
+#
+# $HOME is the exception, and the reason is the same sentence: the box-private
+# root is /var, not the account. $HOME is shared with the host (see EXT_DIR
+# below), so $HOME/x and $HOSTFS$HOME/x name one directory from two mounts of
+# it - the prefix buys nothing, and it costs the check wherever the host view
+# is read-only or absent, which is how `ext list` came to refuse a directory
+# that existed and was writable, asking for a sudo mkdir of it.
 require_dir() {
   local p=$1
-  if (( IN_TOOLBOX )); then p=$HOSTFS$p; fi
+  if (( IN_TOOLBOX )) && [[ $p != "$HOME/"* ]]; then p=$HOSTFS$p; fi
   { mkdir -p "$p" 2>/dev/null || [[ -d $p ]]; } && [[ -w $p ]] && return 0
   echo "needs a host shell: sudo mkdir -p '${p#"$HOSTFS"}' && sudo chown $(id -u):$(id -g) '${p#"$HOSTFS"}'" >&2
   [[ -n $HOSTEXEC ]] && echo "                  or: $HOSTEXEC sudo mkdir -p '${p#"$HOSTFS"}'" >&2
