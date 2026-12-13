@@ -106,6 +106,33 @@ predates ds41's 12-05 un-parking and today's removal: the largest live claim is
 ds41's 121500, and that is what holds the 124000 ceiling up. Item 2's debt now
 stands against 0.41.0 for every gufo entry.
 
+2026-12-13: gufo moved to 0.42.0 (extension API 0.3.92) and the config did not
+change. The image is `:latest`, so the version arrived by pull rather than by
+edit: the registry's newest tag and the box's copy are one digest
+(`sha256:da68a18f`), the resident container has run it since 12-12, and every
+gufo flag the macros use is still in 0.42.0's `serve llm|asr|tts|decision|image
+--help`, deprecated ones included - `--draft-policy`, `--draft-tokens`,
+`--min-draft-tokens` are still accepted, now labelled deprecated and ignored.
+What broke is the store, for the fourth time (§14 and the 0.36.0 pull before
+it): `lfm3` had been rebuilt on 12-08 against 0.3.76 and 0.42.0 speaks 0.3.92,
+so 21 container starts between 12-12 14:01 and 12-13 22:01 logged `extension
+lfm3 is not built for this gufo` while the five LFM3 entries stayed in the
+served set unable to load. Nothing was bitten, because no request reached one -
+which is luck rather than design, and §14 is the record of what a request would
+have cost. `ext update` on the same git pin (53d92491) rebuilt it against
+0.3.92: 49 targets, no errors, `[installed, ready]`, store only and no restart.
+The pin's own `api_version` is `>= 0.3.65` with no upper bound, which is why the
+declaration never objected while the compiled module did - 0.42.0 moved the
+boundary itself (#1864, #1831, #1910, #1918) and the source happened to follow.
+
+Two things are owed by that. The five are not proven to load: `ext list` reading
+`[installed, ready]` is the loader's verdict on the module, not a model behind
+it, and proving the rest means asking for one of the five, which the router
+would satisfy by evicting the resident model (§14's arithmetic). And every gufo
+claim on the box is now a figure for a build that is not running - 0.42.0 moves
+Qwen4-35B-A3B decode about +18% and reworks host page budgeting (#1894), so
+qwen4's 74000 above all is a number for 0.41.0.
+
 Two open items, both the kind that look like nothing:
 
 1. **The pool ceiling cites an entry that is no longer served.** 124000 was set
