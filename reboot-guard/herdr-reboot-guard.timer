@@ -1,0 +1,11 @@
+[Unit]
+Description=Check every 5 minutes for a herdr-quiet reboot window
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target
