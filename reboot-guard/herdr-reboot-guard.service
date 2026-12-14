@@ -1,0 +1,14 @@
+[Unit]
+Description=Hold transactional-update reboots until herdr sessions are quiet
+# Order against the updater so a tick never races a running update; the
+# script also re-checks is-active itself, because After= only applies to
+# units in the same transaction and a timer fires alone.
+After=transactional-update.service
+# Silent when there is nothing pending: the journal only fills when the
+# guard actually has a decision to make.
+ConditionPathExists=/run/reboot-needed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/herdr-reboot-guard.sh check
+TimeoutStartSec=120
