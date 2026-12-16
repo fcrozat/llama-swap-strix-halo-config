@@ -146,7 +146,8 @@ macros:
     SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt --publish
     127.0.0.1:${PORT}:8080
   # gufo's flags, split so a model can change the image or the session count
-  # without repeating them; gufo_ds41_run below is DS41's 2-session variant.
+  # without repeating them; gufo_ds41_run below carries DS41's own session
+  # count (3 since 2026-12-16, not this macro's 4).
   gufo_serve_llm: >-
     gufo serve --host 0.0.0.0 --port 8080 llm
   gufo_sessions: --sessions 4 --max-pending-per-client 4
@@ -166,10 +167,16 @@ macros:
   gufo_run: >-
     ${gufo_pod} ${gufo_image} ${gufo_serve_llm} ${gufo_sessions}
     ${gufo_serve_tail}
-  # DS41 with 2 sessions and no vision projector: IQ1_M leaves about 1.7 GiB of
-  # host memory at 4 sessions, so it takes the smaller set.
+  # DS41's own session count: 3 since 2026-12-16, was 2 (IQ1_M leaves about
+  # 1.7 GiB of host memory at 4 sessions, so this entry took the smaller set;
+  # 3 is between the two and is not itself measured). No vision projector, as
+  # before. The third session and the --context 262144 the entry appends are
+  # expected to come out of the streamed expert cache - "what the sessions
+  # leave" - rather than out of a larger total, which is a slower decode per
+  # request, not a bigger claim; the entry carries the figures and the re-take
+  # that is owed.
   gufo_ds41_run: >-
-    ${gufo_pod} ${gufo_image} ${gufo_serve_llm} --sessions 2
+    ${gufo_pod} ${gufo_image} ${gufo_serve_llm} --sessions 3
     --max-pending-per-client 4 ${gufo_serve_tail}
   # The LFM3-family providers serve through different subcommands than the
   # text set, so one macro per shape rather than one reused: the pod, image
@@ -421,11 +428,18 @@ models:
     useModelName: DeepSeek V4.1 Flash
     aliases:
       - DeepSeek V4.1 Flash
+    # --context 262144 at the end of cmd overrides the 131072 in the shared
+    # gufo_serve_tail: gufo honours the last repeated flag, the same override
+    # qwen4's entry carries and run-gufo.sh relies on. Only this entry moves;
+    # the tail is untouched. The GGUF's native context is 1048576, so 262144
+    # needs no YaRN (that flag is Flash-Next's). Staged 2026-12-16: live at the
+    # next announced restart, not before.
     cmd: |
       ${gufo_ds41_run}
       --model ${ds41_dir}/${ds41_q}-00001-of-00006.gguf
       --stream-experts --speculative dspark
       --dspark-model ${ds41_dir}/${ds41_draft}
+      --context 262144
     cmdStop: podman stop ls-gufo-ds41
     checkEndpoint: /ready
     proxy: http://localhost:${PORT}
@@ -483,9 +497,24 @@ models:
     # stands as the largest instrument on the 12-06 precedent. The claim moves
     # to 122000 (next 500 up), still the 0.7.0-lineage figure ~1.6 GiB under the
     # superseded 0.5.1 122930, and pools.mem at 124000 still admits it alone.
+    #
+    # 2026-12-16, staged: --context 131072 -> 262144 (entry cmd), --sessions
+    # 2 -> 3 (gufo_ds41_run), concurrencyLimit 1 -> 3, on request for a longer
+    # window and more simultaneous clients, qwen4-style. The claim is untouched
+    # and now belongs to a configuration nothing has measured. The expert cache
+    # is granted "what the sessions leave" - 104 GiB at the 12-16 load, 2 GiB
+    # headroom - so the third session and the doubled per-session KV are
+    # expected to come out of that grant rather than out of a larger total:
+    # 122000 stays the plausible figure and is not a measured one. The cost
+    # side is a smaller cache - the 12-16 load ran 100% route hits at 15-22 ms
+    # host wait/token, and an expert the cache no longer holds is an SSD read
+    # during decode. The first load that runs this config is the check (its
+    # load_completed host delta and the cache grant line), and a pinned
+    # run-mem-sweep.sh re-take is owed before this claim is quoted again:
+    # SwapTotal is 0 and the margin is about 1 GiB.
     capacities: {mem: 122000}
     evict_cost: 60
-    concurrencyLimit: 1
+    concurrencyLimit: 3
 
   gufo-flash-next:
     name: Qwen3.8 Flash Next (gufo)
