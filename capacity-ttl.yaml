@@ -1028,12 +1028,16 @@ models:
   # `podman pull` can leave it stale like any module (AGENTS.md); `ext update`
   # rebuilds it from the same git pin.
   #
-  # The weights are krea/Krea-2-Turbo on HF, gated, 57.7 GiB downloaded whole
-  # (the turbo.safetensors single file included - the provider probes the
-  # diffusers Krea2Pipeline directory and reads the pipeline; the extra file
-  # is disk only) into the model store, so the pod's /models mount sees it at
-  # /models/Krea-2-Turbo. A direct path, so no GUFO_MODELS_DIR as qwen4's ID
-  # resolution needs. Staged 2026-12-16; the download waits on HF auth.
+  # The weights are krea/Krea-2-Turbo on HF, gated, downloaded 2026-12-16
+  # without its turbo.safetensors single file (26.3 GiB, an override target
+  # for --krea2-transformer this entry does not pass - the index's
+  # is_distilled: true says the transformer/ shards are the Turbo DiT
+  # itself): 33.3 GiB on disk, 54/54 files size-verified, so the pod's
+  # /models mount sees the pipeline at /models/Krea-2-Turbo. A direct path,
+  # so no GUFO_MODELS_DIR as qwen4's ID resolution needs. The download ran
+  # in a container with the model store mounted rw - the distrobox sees
+  # /run/host read-only and the host has no hf CLI - with its script and
+  # manifest riding the shared $HOME, ,z relabelled as every store mount is.
   gufo-krea2-turbo:
     name: Krea 2 Turbo bf16 (gufo, krea2 module, text-to-image)
     useModelName: Krea-2-Turbo
@@ -1046,33 +1050,41 @@ models:
       --krea2-quant bf16
       --max-request-bytes 33554432
     cmdStop: podman stop ls-gufo-krea2-turbo
-    # /ready is the family's loaded-engine check and the binary carries it,
-    # but the image server's own documented routes are /v1/images/generations,
-    # /sdapi/v1/loras and /health (gufo-image-studio's quickstart) - whether
-    # `serve image` registers /ready is unsettled until a load answers. The
-    # first standalone load curls both; if /ready never answers on a loaded
-    # model this becomes /health and the comment says so (the fastasfuck
-    # trap, AGENTS.md).
+    # /ready answers on `serve image` - settled 2026-12-16 on the standalone
+    # load: both it and /health answer 200, /ready carrying
+    # {"status":"ready","model":"Krea-2-Turbo"}. The fastasfuck trap does
+    # not apply here.
     checkEndpoint: /ready
     proxy: http://localhost:${PORT}
     # --krea2-quant is stated rather than left at its bf16 default for the
     # same reason the qwen4 entry pins its cache: the claim-relevant choice is
-    # visible. in/out are the entry's own claim - AGENTS.md's rule applies, a
-    # real image request that answers proves a modality, not a field.
+    # visible. in/out: AGENTS.md's rule is a real request that answers, not a
+    # field - answered 2026-12-16, a 1024x1024 PNG from the README's seed-42
+    # denim-jacket prompt through the standalone server.
     #
-    # PROVISIONAL, not measured on this box: 32500 is the extension README's
-    # 31.4 GiB resident for bf16 at 1024x1024 / 8 steps on this same gfx1151,
-    # rounded up the way the sweep rounds. The first load's host delta is the
-    # real claim and a pinned run-mem-sweep.sh re-take is owed before anyone
-    # quotes this (AGENTS.md, Memory: measured, not guessed). At 32500 of the
-    # 124000 pool it fits beside everything except the two 100 GiB+ entries,
-    # so a wrong figure here costs co-tenancy, not a refusal.
+    # Measured 2026-12-16 on this box, standalone load plus first generation.
+    # The weights are mapped and uploaded on demand, so the load itself moves
+    # almost nothing (388 MiB) and the resident set appears with the first
+    # image: host_available 64558 -> 28546 across load plus one 1024x1024 /
+    # 8-step generation, the host's own MemAvailable agreeing inside 54 MiB,
+    # a second generation moving it 76 MiB. 36012 MiB is the figure; the claim
+    # is 36500, rounded up the way the sweep rounds. That is 4.6 GiB over the
+    # extension README's 31.4 GiB on the same arch - the co-resident qwen4's
+    # cache growth inside the window and the activations are the candidates -
+    # and it is one load's word, not a pinned window: the run-mem-sweep.sh
+    # re-take is owed before this is quoted as clean (AGENTS.md, Memory:
+    # measured, not guessed). At 36500 of the 124000 pool it fits beside
+    # qwen4's 74000 and the cheap entries, and is evicted for - or evicts -
+    # the two 100 GiB+ claims.
     #
-    # Speed, the README's numbers on this arch: ~31.4 s warm per 1024x1024
-    # image, 8 steps. int8 (--krea2-quant int8) is the lever down: 20.1 GiB
-    # resident at 35.5 s. concurrencyLimit 1 because the Model runs one
-    # execution at a time (model.hpp) - more would queue inside the engine.
-    capacities: {mem: 32500}
+    # Speed, this box's own: 42.4 s for the first 1024x1024 / 8 steps (the
+    # on-demand upload included), 27.6 s warm - the README's 31.4 s warm sits
+    # between the two. int8 (--krea2-quant int8) is the lever down: 20.1 GiB
+    # resident at 35.5 s on the README's numbers. concurrencyLimit 1 because
+    # the Model runs one execution at a time (model.hpp, and the load's
+    # queue_budget line says cap=runtime) - more would queue inside the
+    # engine.
+    capacities: {mem: 36500}
     evict_cost: 20
     concurrencyLimit: 1
 
