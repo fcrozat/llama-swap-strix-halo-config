@@ -190,6 +190,13 @@ macros:
     ${gufo_pod} ${gufo_image} gufo serve --host 0.0.0.0 --port 8080 tts
   gufo_decision_run: >-
     ${gufo_pod} ${gufo_image} gufo serve --host 0.0.0.0 --port 8080 decision
+  # The image shape, same pod and binding: `serve image` is a core subcommand
+  # and the krea2 module (below, at its entry) registers the provider. The
+  # family tail's sessions, reasoning and cache flags are `serve llm`'s; the
+  # image server takes the bindings and --max-request-bytes, and its Model
+  # runs one execution at a time.
+  gufo_image_run: >-
+    ${gufo_pod} ${gufo_image} gufo serve --host 0.0.0.0 --port 8080 image
   # The text shape, too: same pod, image and binding, but NOT the big-model
   # chain - the family tail (--sessions 4 --max-pending-per-client 4
   # --max-tokens 32768 --context 131072 --cache-disk /gufo_cache
@@ -1009,6 +1016,65 @@ models:
     # the journal says who actually asks for it (TODO.md §2 is that count).
     evict_cost: 30
     concurrencyLimit: 4
+
+  # Krea 2 Turbo, text-to-image and img2img: the krea2 module registers the
+  # image_generation provider and `serve image` is a core subcommand, so this
+  # is the family pod with the image verb. The module is unreviewed
+  # third-party code - accemlcc/krea2-gufo-extension v0.1.1, installed from
+  # git at e2dd76d01abb7e67a3773ed4ff68959cb87f409f into the extension store
+  # on 2026-12-16 (the install's unvalidated-code prompt answered --yes on
+  # request), built against the 0.42.0 image, extension API 0.3.92 against
+  # its >= 0.3.73, and `ext list` calls it [installed, ready]. A later
+  # `podman pull` can leave it stale like any module (AGENTS.md); `ext update`
+  # rebuilds it from the same git pin.
+  #
+  # The weights are krea/Krea-2-Turbo on HF, gated, 57.7 GiB downloaded whole
+  # (the turbo.safetensors single file included - the provider probes the
+  # diffusers Krea2Pipeline directory and reads the pipeline; the extra file
+  # is disk only) into the model store, so the pod's /models mount sees it at
+  # /models/Krea-2-Turbo. A direct path, so no GUFO_MODELS_DIR as qwen4's ID
+  # resolution needs. Staged 2026-12-16; the download waits on HF auth.
+  gufo-krea2-turbo:
+    name: Krea 2 Turbo bf16 (gufo, krea2 module, text-to-image)
+    useModelName: Krea-2-Turbo
+    aliases:
+      - Krea-2-Turbo
+    cmd: |
+      ${gufo_image_run}
+      --model /models/Krea-2-Turbo
+      --served-model-name Krea-2-Turbo
+      --krea2-quant bf16
+      --max-request-bytes 33554432
+    cmdStop: podman stop ls-gufo-krea2-turbo
+    # /ready is the family's loaded-engine check and the binary carries it,
+    # but the image server's own documented routes are /v1/images/generations,
+    # /sdapi/v1/loras and /health (gufo-image-studio's quickstart) - whether
+    # `serve image` registers /ready is unsettled until a load answers. The
+    # first standalone load curls both; if /ready never answers on a loaded
+    # model this becomes /health and the comment says so (the fastasfuck
+    # trap, AGENTS.md).
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # --krea2-quant is stated rather than left at its bf16 default for the
+    # same reason the qwen4 entry pins its cache: the claim-relevant choice is
+    # visible. in/out are the entry's own claim - AGENTS.md's rule applies, a
+    # real image request that answers proves a modality, not a field.
+    #
+    # PROVISIONAL, not measured on this box: 32500 is the extension README's
+    # 31.4 GiB resident for bf16 at 1024x1024 / 8 steps on this same gfx1151,
+    # rounded up the way the sweep rounds. The first load's host delta is the
+    # real claim and a pinned run-mem-sweep.sh re-take is owed before anyone
+    # quotes this (AGENTS.md, Memory: measured, not guessed). At 32500 of the
+    # 124000 pool it fits beside everything except the two 100 GiB+ entries,
+    # so a wrong figure here costs co-tenancy, not a refusal.
+    #
+    # Speed, the README's numbers on this arch: ~31.4 s warm per 1024x1024
+    # image, 8 steps. int8 (--krea2-quant int8) is the lever down: 20.1 GiB
+    # resident at 35.5 s. concurrencyLimit 1 because the Model runs one
+    # execution at a time (model.hpp) - more would queue inside the engine.
+    capacities: {mem: 32500}
+    evict_cost: 20
+    concurrencyLimit: 1
 
   # LFM3 family, from the gufo-org/lfm3-gufo-extension (providers lfm3 (text),
   # lfm3-vl (vision), lfm3-audio-asr / lfm3-audio-tts (speech) and d1
