@@ -1861,6 +1861,14 @@ taken.
 * `evict_cost: 30` is a placeholder inherited from inkling with no traffic
   history behind it (§2 is that count).
 * `tools` unset, as everywhere on this box.
+* The chat-template patch no longer applies. 0.43.0 builds `qwen4_35b_a3b`
+  `0.1.0` in and refuses a module over a built-in whose code it exports to
+  dependents - as inkling2 did in §8, and deepseek41flash on 0.41.0 - so the
+  store's `0.2.0+sharp.1` from `~/strix/gufo-extension-qwen4-chat-template`
+  was removed store-only and qwen4 serves on the built-in. The smoke test
+  answers coherently, but a subtle template regression would not show there.
+  If the patch mattered it has to be built into gufo via `GUFO_EXTENSION_DIRS`;
+  the source is still on disk.
 
 ## 14. 0.40.0 left two modules unbuilt, so six entries are parked
 
