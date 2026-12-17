@@ -1173,6 +1173,21 @@ models:
     # evict_cost 20 mirrors krea2's floor, not a measurement: the image models
     # leave before the chat ones, and which of the two leaves first is the
     # router's, on memory the pool already prices.
+    #
+    # Editing runs on this same server and route: /v1/images/edits, multipart/
+    # form-data - image[] carries the reference(s), prompt the target, optional
+    # strength the denoise tail. Both modes answered through the router on
+    # 2026-12-17, genuine 1024x1024 PNGs: a 2.3 MiB reference edit in 60.8 s,
+    # strength=0.6 img2img in 17.3 s (the shortened tail). gufo-image-studio's
+    # edit workflow is this shape - it proxies the browser's multipart through
+    # unchanged; its JSON data-URI variant is the Unsloth backend's, not gufo's
+    # (JSON to this route is a 400: "this endpoint expects multipart/form-
+    # data"). The legacy /sdapi/v1/img2img parses a JSON body no client here
+    # sends. Up to 10 references (the extension's cap); mask uploads are
+    # rejected by gufo - "provide annotated reference images" - so a masked
+    # workflow paints the mask into the reference itself, as the studio does.
+    # At --max-request-bytes 33554432 the cap covers roughly ten 2-3 MiB
+    # references; larger refs want the flag raised.
     capacities: {mem: 24000}
     evict_cost: 20
     concurrencyLimit: 1
