@@ -1192,6 +1192,79 @@ models:
     evict_cost: 20
     concurrencyLimit: 1
 
+  # Qwen-Image-2.1-Turbo, text-to-image: the qwen_image_21 provider is BUILT
+  # IN to the image (ext list: [built-in]) - no module, no install, and no ext
+  # update owed after a pull, which sets it apart from every accemlcc module
+  # here. `serve image` is first-class for it ("Qwen-Image-2.1 or an image
+  # extension provider"), so this is the family pod and image verb with no
+  # quant flag: the built-in's serve options are --lora and --steps-default,
+  # and neither is needed - the engine picks the Turbo's distilled defaults
+  # itself (the generated lines say steps=8 guidance_scale=1) and --steps-default
+  # is for requests that omit steps, not for the engine's own.
+  #
+  # The weights are Qwen/Qwen-Image-2.1-Turbo on HF, NOT gated - the first
+  # probe answered 206 with the stored token, no access request, unlike
+  # flux-3-image-klein the same day: 30.3 GiB on disk, 32/32 files
+  # size-verified. Nothing skippable: no variants/, and the single-file
+  # text_encoder (16.3 GiB) IS the load path, not a consolidated duplicate.
+  # The pod's /models mount sees the pipeline at /models/Qwen-Image-2.1-Turbo.
+  # A direct path, so no GUFO_MODELS_DIR as qwen4's ID resolution needs. The
+  # download ran in a container with the model store mounted rw - the distrobox
+  # sees /run/host read-only and the host has no hf CLI - with its script and
+  # manifest riding the shared $HOME, ,z relabelled as every store mount is.
+  gufo-qwen-image-21-turbo:
+    name: Qwen-Image-2.1-Turbo bf16 (gufo, built-in qwen_image_21, text-to-image)
+    useModelName: Qwen-Image-2.1-Turbo
+    aliases:
+      - Qwen-Image-2.1-Turbo
+    cmd: |
+      ${gufo_image_run}
+      --model /models/Qwen-Image-2.1-Turbo
+      --served-model-name Qwen-Image-2.1-Turbo
+      --max-request-bytes 33554432
+    cmdStop: podman stop ls-gufo-qwen-image-21-turbo
+    # /ready answers on `serve image` - settled on every standalone window of
+    # 2026-12-17: http 200 about 10 s after start. The fastasfuck trap does not
+    # apply here. One operational fact the windows settled the hard way: the
+    # engine matches the served name exactly, case-sensitive - a wrong-cased
+    # request is a 404 model_not_found ("requested image model is not
+    # loaded"), not a fallback, so clients send the alias this entry lists.
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # Measured 2026-12-17 on this box, standalone load plus first generation.
+    # The weights are mapped and uploaded on demand, so the load itself moves
+    # almost nothing (489 MiB) and the resident set appears with the first
+    # image: baseline 48331 -> 15510 across load plus one 1024x1024
+    # generation, the engine's own host_available agreeing inside 86 MiB, a
+    # second generation moving it 31 MiB, and the stop giving all of it back
+    # (48298 after). Two windows agreed inside 40 MiB (the first container's
+    # generations 404ed on a test-script sed miss - the server was right to
+    # reject a FLUX.3 name, see above). 32821 MiB is the figure; the claim is
+    # 33000, rounded up the way the sweep rounds. The engine's own
+    # resident_weight_mib=28500 sits 4.3 GiB under it - the same direction as
+    # flux-3 (+4.9) and krea2 (+3.9), the activations and the text encoder's
+    # runtime being the candidates - and it is one load's word (two windows,
+    # same box, same day), not a pinned window: the run-mem-sweep.sh re-take
+    # is owed before this is quoted as clean (AGENTS.md, Memory: measured, not
+    # guessed). At 33000 of the 124000 pool it fits beside qwen4's 74000
+    # (107000), krea2's 36500 alone (69500), and flux3's 24000 alone (57000);
+    # flux3 beside qwen4 beside it is 131000 - just over - so one of the three
+    # leaves, and at the shared floor below it is the image models that leave
+    # before the chat ones.
+    #
+    # Speed, this box's own: 33.0 s for the first 1024x1024 (13.7 s of it the
+    # cold prompt-encoder init), 19.4 s warm - prompt_ms 106 warm, denoise
+    # ~18 s, VAE ~1 s, at the engine's own 8 steps. concurrencyLimit 1 on the
+    # provider's own line: the load's queue_budget says cap=1 (observed=8
+    # budget=8 expected_max=2), more directly than flux-3's cap=runtime. The
+    # edit routes (/v1/images/edits, reference-based - gufo rejects mask
+    # uploads box-wide, "provide annotated reference images", which is what
+    # gufo-image-studio bridges) are served by this same server; not exercised
+    # on this entry yet, the way flux-3's were on 2026-12-17.
+    capacities: {mem: 33000}
+    evict_cost: 20
+    concurrencyLimit: 1
+
   # LFM3 family, from the gufo-org/lfm3-gufo-extension (providers lfm3 (text),
   # lfm3-vl (vision), lfm3-audio-asr / lfm3-audio-tts (speech) and d1
   # (decisions)). The store moved 0.6.2 -> 0.7.0 on 2026-12-01, when
