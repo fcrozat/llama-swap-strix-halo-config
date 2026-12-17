@@ -118,6 +118,14 @@ macros:
     --spec-type draft-mtp --spec-draft-n-max 3 --cache-reuse 256 --cont-batching --ubatch-size 4096
   # yamllint enable rule:line-length
   gufo_cache: /var/cache/gufo
+  # gufo-27b's own continuation cache. /gufo_cache is owned by one process at a
+  # time (its LOCK file), so a second serve-llm container refused to load over
+  # it while qwen4 was resident - "cache directory ownership unavailable" -
+  # even though the pool admitted the pair. --cache-disk is a per-model
+  # restart-safe cache, so one directory per model is the correct shape, not a
+  # workaround; /var/cache is root-owned and unwritable here without sudo, so
+  # this sits under $HOME like gufo_ext does.
+  gufo_cache_27b: ${home}/.local/share/gufo/cache-27b
   # installed by ./run-gufo.sh ext install. One module lives here: lfm3 0.8.0,
   # whose providers are the only runners for the five entries of the LFM3
   # family below - no lfm3 arch appears in `gufo --version`'s Built extensions
@@ -178,6 +186,23 @@ macros:
   gufo_ds41_run: >-
     ${gufo_pod} ${gufo_image} ${gufo_serve_llm} --sessions 3
     --max-pending-per-client 4 ${gufo_serve_tail}
+  # gufo-27b's pod: identical to gufo_pod but mounting ${gufo_cache_27b} at the
+  # same /gufo_cache, so gufo_serve_tail's --cache-disk is unchanged and the
+  # container sees a cache directory no other process holds. Duplicated rather
+  # than parameterised because gufo_pod is shared by every gufo entry and macros
+  # take no arguments; keep the two in step if gufo_pod changes.
+  gufo_pod_27b: >-
+    podman run --pull=newer --rm --replace --name ls-${MODEL_ID} --device
+    /dev/dri --device /dev/kfd --group-add keep-groups --ulimit memlock=-1
+    --userns keep-id:uid=1000,gid=1000 --volume ${dir}:/models:ro --volume
+    ${gufo_cache_27b}:/gufo_cache:rw,z --volume
+    ${gufo_ext}:/home/gufo/.local/share/gufo/extensions:rw,z --env
+    GUFO_EXTENSIONS_DIR=/home/gufo/.local/share/gufo/extensions --env
+    SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt --publish
+    127.0.0.1:${PORT}:8080
+  gufo_27b_run: >-
+    ${gufo_pod_27b} ${gufo_image} ${gufo_serve_llm} ${gufo_sessions}
+    ${gufo_serve_tail}
   # The LFM3-family providers serve through different subcommands than the
   # text set, so one macro per shape rather than one reused: the pod, image
   # and binding are the family's, the serve verb and its flags are not. Serve
@@ -357,7 +382,7 @@ models:
     name: Qwen3.8 27B Q4_K_XL (gufo, dflash2)
     useModelName: Qwen3.8-27B
     cmd: |
-      ${gufo_run}
+      ${gufo_27b_run}
       --model /models/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_XL.gguf --speculative dflash2 --dflash-model /models/Qwen3.8-27B-GGUF/Qwen3.8-27B-DFlash2-Q4_K_M.gguf
     cmdStop: podman stop ls-gufo-27b
     checkEndpoint: /ready
@@ -370,12 +395,14 @@ models:
     # on the running build, so the claim stands. This entry runs the auto
     # cache-ram default, so the peak is a floor and the margin covers it.
     # in/out driven 2026-12-17: a /v1/chat/completions request answered
-    # 'pong' (finish=stop), on a standalone serve with a private --cache-disk.
-    # Not through the router: gufo refuses a second container over the shared
-    # /gufo_cache ("cache directory ownership unavailable") while qwen4 is
-    # resident, so the entry cannot load beside it - confirmed on both 0.42.0
-    # and 0.43.0, where a router request 500s on the load_failed. The pool says
-    # the pair fits (119000 <= 124000); the engine's cache lock says no.
+    # 'pong' (finish=stop) through the router with qwen4 resident - and the two
+    # are now ready together, which they could not be before. gufo's
+    # --cache-disk is owned by one process at a time (its LOCK file), so over
+    # the shared /gufo_cache a second serve-llm container was refused while
+    # qwen4 was resident - "cache directory ownership unavailable", a 500 on
+    # both 0.42.0 and 0.43.0 - even though the pool admits the pair at 119000
+    # of 124000. gufo_cache_27b gives this entry its own continuation cache,
+    # the per-model shape --cache-disk wants, and the contention is gone.
     # Text-only by construction (no --mmproj in cmd).
     capabilities:
       in: [text]
