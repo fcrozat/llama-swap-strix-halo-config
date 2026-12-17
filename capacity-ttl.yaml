@@ -369,6 +369,15 @@ models:
     # engine 44333, device 40490 - the 44288 trough this was rounded from holds
     # on the running build, so the claim stands. This entry runs the auto
     # cache-ram default, so the peak is a floor and the margin covers it.
+    # in/out driven 2026-12-17 on 0.42.0: a /v1/chat/completions request
+    # answered 'pong' (finish=stop). Driven on a standalone serve, not the
+    # router: gufo refuses a second container over the shared /gufo_cache
+    # ("cache directory ownership unavailable") while qwen4 is resident, so
+    # the entry could not load beside it; a private --cache-disk loaded fine.
+    # Text-only by construction (no --mmproj in cmd).
+    capabilities:
+      in: [text]
+      out: [text]
     capacities: {mem: 45000}
     evict_cost: 40
     concurrencyLimit: 4
@@ -519,6 +528,15 @@ models:
     # load_completed host delta and the cache grant line), and a pinned
     # run-mem-sweep.sh re-take is owed before this claim is quoted again:
     # SwapTotal is 0 and the margin is about 1 GiB.
+    # in/out is the chat default shape, cited not driven: text-only by
+    # construction (no --mmproj in cmd), and the entry answers
+    # /v1/chat/completions in daily use. Not driven 2026-12-17 - the 122000
+    # load evicts the serving model and leaves ~1 GiB of margin with no swap,
+    # and a default-shape claim does not justify that. Drive on an announced
+    # window if a driven citation is wanted.
+    capabilities:
+      in: [text]
+      out: [text]
     capacities: {mem: 122000}
     evict_cost: 60
     concurrencyLimit: 3
@@ -1884,6 +1902,11 @@ models:
     # 32229 at 131072. Only 3374 back where a dense 27B gave up 13000 - the
     # sparse-attention MoE has little context left to give, the same ratio this
     # comment already made. 22 GiB file, ~6 GiB of 65536-token KV.
+    # in/out driven 2026-12-17 through the router: /v1/chat/completions
+    # answered 'pong' (finish=stop), 9 s on warm weights.
+    capabilities:
+      in: [text]
+      out: [text]
     capacities: {mem: 29000}
     evict_cost: 30
     concurrencyLimit: 4
@@ -1903,6 +1926,12 @@ models:
     # qwen3.8-27b-q8 for a model set that needed 139 GiB on a 124 GiB box; the
     # honest pair is 114000 and does fit, which is the thing the re-sweep
     # bought.
+    # in/out driven 2026-12-17 on a standalone serve - the 58000 claim would
+    # not fit beside the resident serving model, and the router would have
+    # evicted it: /v1/chat/completions answered 'pong' (finish=stop).
+    capabilities:
+      in: [text]
+      out: [text]
     capacities: {mem: 58000}
     evict_cost: 60
     concurrencyLimit: 1
@@ -1929,6 +1958,11 @@ models:
     # 65536 the macro now asks: peak 41824, settled 41680. The fit predicts
     # about 43900 here and over-predicted the 131072 point by the same 4-5%, so
     # it is a usable lever and a bad claim - this measurement is the claim.
+    # in/out driven 2026-12-17 through the router: /v1/chat/completions
+    # answered 'pong' (finish=stop), 58 s cold.
+    capabilities:
+      in: [text]
+      out: [text]
     capacities: {mem: 42000}
     evict_cost: 40
     concurrencyLimit: 1
@@ -1943,6 +1977,12 @@ models:
     # Re-swept in the same window: peak 55526, settled 55136, against 67818 at
     # 131072. 12292 back, the same context term §2's fit predicts. 30 GiB
     # weights + draft, so ~25 GiB of 65536-token KV.
+    # in/out driven 2026-12-17 on a standalone serve - the 56000 claim would
+    # not fit beside the resident serving model: /v1/chat/completions
+    # answered 'pong' (finish=stop).
+    capabilities:
+      in: [text]
+      out: [text]
     capacities: {mem: 56000}
     evict_cost: 60
     concurrencyLimit: 1
@@ -1957,6 +1997,11 @@ models:
     # Re-swept in the 17:41-17:51 window: peak 27798, settled 27748, against
     # 31713 at 131072 - 3915 back, MoE again. 21 GiB file, ~6.5 GiB of
     # 65536-token KV.
+    # in/out driven 2026-12-17 through the router: /v1/chat/completions
+    # answered 'pong' (finish=stop), 9 s on warm weights.
+    capabilities:
+      in: [text]
+      out: [text]
     capacities: {mem: 28000}
     evict_cost: 30
     concurrencyLimit: 4
