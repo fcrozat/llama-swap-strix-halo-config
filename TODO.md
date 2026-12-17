@@ -169,6 +169,72 @@ ever seen with nothing resident is 124910. The "could come down" premise needed
 ds41 gone; ds41 is served, so it is moot, and the ~90% retighten note was
 superseded by the 2026-11-24 raise. pools.mem stays 124000.
 
+2026-12-17: gufo moved to 0.43.0 (extension API 0.3.111), the fifth pull to
+leave the store stale (§14), and the served set grew by three and changed shape
+twice. The image is `:latest`, so the version arrived by pull rather than an
+edit, and three things moved in the store. The qwen4 chat-template module
+(`0.2.0+sharp.1`) was removed store-only: 0.43.0 builds `qwen4_35b_a3b 0.1.0`
+in and refuses a module over a built-in whose code it exports to dependents -
+as inkling2 did in §8 and deepseek41flash on 0.41.0 - so qwen4 serves on the
+built-in, the smoke test coherent and a subtle template regression unproven
+(§13). `lfm3` was rebuilt against 0.3.111 (0.8.0, `[installed, ready]`). And
+two extensions the served set did not have before were installed from git,
+`krea2 0.1.1` and `flux_klein 0.1.0`, both from accemlcc, which is what three
+new image entries ride.
+
+Those three are measured on the build that is running, each claimed from a load
+through the swap with a real request that answers, not a vendor's table:
+`gufo-krea2-turbo` peak 36012, claim 36500; `gufo-flux3-klein` peak 23822,
+claim 24000, its editing routes (img2img and multi-reference) answered through
+the router; `gufo-qwen-image-21-turbo` peak 32821, claim 33000, a built-in
+provider with no module to go stale. Each carries `in: [text, image]`,
+`out: [image]`, proven by a request that returned an image.
+
+The capabilities pass went across the served set the same day: 26 of the 29
+entries now carry an `in`/`out` block - chat entries text-to-text, the
+vision-chat trio (flash-next, inkling, qwen4) text+image-to-text, the image
+trio above text+image-to-image, the audio pairs audio-to-text and text-to-speech.
+Each block is a request that answers except ds41's, cited from its construction
+rather than driven (no `--mmproj`, text-only by design, and its 122000 load
+evicts the serving model with ~1 GiB of margin and no swap, so driving it is
+not worth the churn; the entry says to drive on an announced window if a driven
+citation is wanted). The three without a block - d1-omni-2b, laya, openjev-q4 -
+are decision and omni models whose chat route 404s by design (§9, §1); there is
+no text or image route to badge.
+
+`gufo-27b` and `gufo-qwen4-35b-a3b` load beside each other at last. The
+cache-directory ownership check that forbade a second gufo container over the
+shared `/gufo_cache` is current on 0.43.0, not a 0.42.0 relic; 27b mounts its
+own continuation cache (`gufo_cache_27b`, `${home}/.local/share/gufo/cache-27b`,
+pre-created and user-owned, mounted at the same container path so
+`gufo_serve_tail`'s `--cache-disk` is untouched) through a `gufo_pod_27b` that
+is a hand-kept copy of `gufo_pod`, since macros take no arguments. Proven: with
+qwen4 resident, 27b answered and `/running` showed both ready, no eviction -
+the pair the pool always admitted at 119000 of 124000 but the cache lock
+forbade.
+
+§9's one open request is answered. `lfm3-vl-2b`'s image input is proven, the
+parking that blocked it lifted when lfm3 rebuilt: a 128x128 PNG through the
+swap answered "a red square", and a control green square answered "a square,
+and it is green", so it tracks the image rather than guessing, and `in` moved
+to `[text, image]`. The sidecar was already inside the 6035 peak (`--mmproj`
+loads at startup), so the image path adds no memory and the 6500 claim stands;
+lfm3-vl loaded beside the resident qwen4 with no eviction.
+
+What the bump leaves owed, against the two the 12-13 note set. The five LFM3
+"not proven to load" are answered: lfm3-vl proven above, and the text pair and
+audio rows carry load measurements (§9, resolved 12-08). But every gufo claim
+not retaken today is now a figure for 0.41.0 or 0.42.0, not 0.43.0 - the eight
+measured on 0.41.0 (§1) are a version stale again, and as 0.42.0 did, 0.43.0
+moves Qwen4's decode and reworks host page budgeting, so qwen4's 74000 above
+all wants a retake. And `gufo-ds41`, staged 2026-12-16 for `--context 262144`,
+`--sessions 3` and `concurrencyLimit 3` to match qwen4's shape, carries a claim
+(122000) that now belongs to a configuration nothing has measured: the expert
+cache is granted what the sessions leave, so the third session and the doubled
+per-session KV are expected to come out of that grant rather than a larger
+total, but a pinned re-take is owed before 122000 is quoted again, on a box
+where the margin is ~1 GiB and SwapTotal is 0.
+
 ## 1. The ten entries that were guesses, measured
 
 Measured on 2026-11-24, swap pinned to loopback for the whole window (AGENTS.md,
@@ -1400,15 +1466,14 @@ transcription services report nothing to llama-swap for discovery to read.
 
 What is still open:
 
-- `lfm3-vl-2b` claims [text]/[text]. No image request has been made - the VL
-  sidecar is on disk and the text path answers, but the in block would be
-  [text, image] only if an image request succeeds. Open: send a small
-  solid-color PNG through the swap; if it answers correctly, move the in
-  block to [text, image]. **Blocked since 2026-12-04:** the entry is one of
-  the six parked in §14, so there is nothing to send it to until an lfm3
-  module exists at extension API 0.3.67. The method itself is no longer
-  unproven on this box - §13 did exactly this for Qwen4 with a red disc - so
-  when the module lands this is a window, not an experiment.
+- `lfm3-vl-2b`'s image input is **proven 2026-12-17** and the in block moved to
+  [text, image]. The parking that blocked it lifted when lfm3 rebuilt for
+  0.43.0 (§14): a 128x128 PNG through the swap answered "a red square", and a
+  control green square answered "a square, and it is green", so it tracks the
+  image rather than guessing a fixed answer. The sidecar was already inside the
+  6035 peak (`--mmproj` loads at startup), so the image path adds no memory and
+  the 6500 claim is unchanged; lfm3-vl loaded beside the resident qwen4 with no
+  eviction.
 - The text pair carries one 46/115-token smoke reply each, not a workload:
   no throughput at a length that means anything. The decode figures are
   one reply each, not a rate over a workload.
