@@ -1088,6 +1088,95 @@ models:
     evict_cost: 20
     concurrencyLimit: 1
 
+  # FLUX.3 Image Klein, text-to-image (the extension also serves img2img and
+  # multi-reference edit routes): the flux_klein module registers the
+  # image_generation provider, the same family pod and image verb as krea2.
+  # The module is unreviewed third-party code - accemlcc/flux-klein-gufo-
+  # extension v0.1.0, installed from git at
+  # 9a4aea23c4fb2aea24344dee3bf9affa72a1d458 into the extension store on
+  # 2026-12-17 (the install's unvalidated-code prompt answered --yes on
+  # request), built against the 0.42.0 image, extension API 0.3.92 against its
+  # >= 0.3.73, and `ext list` calls it [installed, ready]. A later
+  # `podman pull` can leave it stale like any module (AGENTS.md); `ext update`
+  # rebuilds it from the same git pin. The module also serves the FLUX.2 Klein
+  # family (4B, 9B, 9B-KV, Base); only flux-3-image-klein is configured - the
+  # 9B and FLUX.3-base repos were 403 for this account at install time (the
+  # access request covered flux-3-image-klein alone, re-probed the same day),
+  # and FLUX.2-klein-4B, the one open repo, is the speed-first pick passed
+  # over for flux-3.
+  #
+  # The weights are black-forest-labs/flux-3-image-klein on HF, gated - access
+  # granted 2026-12-17, the day of the download: 29.6 GiB on disk, 34/34 files
+  # size-verified, variants/ (fp8r, nvfp4 - 10.7 GiB, other runtimes) skipped.
+  # The top-level model.safetensors (10.3 GiB) is the consolidated single-file
+  # DiT, an override target for --flux-transformer this entry does not pass:
+  # modular_model_index.json loads the components from their subfolders
+  # (transformer/, text_encoder/, vae/), so the file is kept but unused - the
+  # same posture as krea2's turbo.safetensors. The pod's /models mount sees the
+  # pipeline at /models/FLUX.3-Image-Klein. A direct path, so no GUFO_MODELS_DIR
+  # as qwen4's ID resolution needs. The download ran in a container with the
+  # model store mounted rw - the distrobox sees /run/host read-only and the host
+  # has no hf CLI - with its script and manifest riding the shared $HOME, ,z
+  # relabelled as every store mount is.
+  gufo-flux3-klein:
+    name: FLUX.3 Image Klein bf16 (gufo, flux_klein module, text-to-image)
+    useModelName: FLUX.3-Image-Klein
+    aliases:
+      - FLUX.3-Image-Klein
+    cmd: |
+      ${gufo_image_run}
+      --model /models/FLUX.3-Image-Klein
+      --served-model-name FLUX.3-Image-Klein
+      --flux-quant bf16
+      --max-request-bytes 33554432
+    cmdStop: podman stop ls-gufo-flux3-klein
+    # /ready answers on `serve image` - settled twice on the standalone loads
+    # of 2026-12-17: http 200 about 10 s after start, both times. The
+    # fastasfuck trap does not apply here.
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # --flux-quant is stated rather than left at its bf16 default for the same
+    # reason the krea2 entry pins its quant: the claim-relevant choice is
+    # visible. int8 is the lever down (README: 13.4 GiB resident, but 32.0 s vs
+    # 27.2 s warm - smaller and slower here, unlike krea2's int8) and is not
+    # what this entry measures. in/out: AGENTS.md's rule is a real request that
+    # answers, not a field - answered 2026-12-17, a 1024x1024 PNG from the
+    # README's denim-jacket prompt, seed 42, twice through the standalone
+    # server.
+    #
+    # Measured 2026-12-17 on this box, standalone load plus first generation,
+    # twice: the download's ~30 GiB of clean page cache made the first window's
+    # host delta go UP (reclamation dominated the resident-set signal), so the
+    # claim is the second window's - baseline 72235 MiB, the load itself moving
+    # 350 MiB (weights mapped, upload on demand, the krea2 shape), and the
+    # resident set appearing with the first image: 72235 -> 48413 across load
+    # plus one 1024x1024 generation, the engine's own host_available agreeing
+    # inside 10 MiB, a second generation drifting 85 MiB, and the stop giving
+    # all of it back (72243 after). 23822 MiB is the figure; the claim is
+    # 24000, rounded up the way the sweep rounds. That is 4.9 GiB over the
+    # extension README's 18.4 GiB on the same arch - krea2 ran over its README
+    # the same way, and the co-resident qwen4's cache growth inside the window
+    # and the activations are the candidates - and it is one load's word (two
+    # windows, same box, same day), not a pinned window: the run-mem-sweep.sh
+    # re-take is owed before this is quoted as clean (AGENTS.md, Memory:
+    # measured, not guessed). At 24000 of the 124000 pool it fits beside
+    # qwen4's 74000 (98000) and krea2's 36500 alone (60500), but not the two
+    # together (134500) - it is evicted for - or evicts - whichever big claim
+    # needs the room, and at the shared floor below krea2 leaves before the
+    # chat entries do.
+    #
+    # Speed, this box's own: 35.8 s for the first 1024x1024 (the on-demand
+    # upload included; the first window's was 40.9 s), 25.4-31.3 s warm - the
+    # README's 27.24 s warm sits between the two. concurrencyLimit 1 on the
+    # krea2 evidence: the load's queue_budget line says cap=runtime
+    # (observed=3 budget=8 expected_max=5), the same line krea2's cap rests on.
+    # evict_cost 20 mirrors krea2's floor, not a measurement: the image models
+    # leave before the chat ones, and which of the two leaves first is the
+    # router's, on memory the pool already prices.
+    capacities: {mem: 24000}
+    evict_cost: 20
+    concurrencyLimit: 1
+
   # LFM3 family, from the gufo-org/lfm3-gufo-extension (providers lfm3 (text),
   # lfm3-vl (vision), lfm3-audio-asr / lfm3-audio-tts (speech) and d1
   # (decisions)). The store moved 0.6.2 -> 0.7.0 on 2026-12-01, when
