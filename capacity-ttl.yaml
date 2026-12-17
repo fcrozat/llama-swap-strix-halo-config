@@ -1084,6 +1084,20 @@ models:
     # the Model runs one execution at a time (model.hpp, and the load's
     # queue_budget line says cap=runtime) - more would queue inside the
     # engine.
+    # in/out: a real request that answers, not a field. text-to-image proved
+    # 2026-12-16 (the entry's PNG); image input proved the same way on
+    # 2026-12-17, but on the legacy route: /sdapi/v1/img2img takes a JSON body
+    # with A1111's init_images (base64 array) and strength - 200 in 36.9 s, a
+    # genuine 1024x1024 - while the core gates /v1/images/edits per model and
+    # answers krea2 with "model Krea-2-Turbo does not support image edits"
+    # (400 in 0.7 ms after /ready, through the router). The module's "img2img"
+    # is real and lives on that route alone; clients with image input send it
+    # there. out: [image] is new to this config - no entry before it answered
+    # an image - and the block is the badge's only source, gufo discovery
+    # carrying context length.
+    capabilities:
+      in: [text, image]
+      out: [image]
     capacities: {mem: 36500}
     evict_cost: 20
     concurrencyLimit: 1
@@ -1188,6 +1202,16 @@ models:
     # workflow paints the mask into the reference itself, as the studio does.
     # At --max-request-bytes 33554432 the cap covers roughly ten 2-3 MiB
     # references; larger refs want the flag raised.
+    #
+    # in/out: both modalities answered through the router on 2026-12-17 - the
+    # 1024x1024 generations above, and image input on /v1/images/edits, the
+    # route this entry's comment records (reference edit 60.8 s, strength 0.6
+    # img2img 17.3 s, multipart image[]). out: [image] is new to this config;
+    # the webui badge has no other source, gufo discovery carrying context
+    # length only.
+    capabilities:
+      in: [text, image]
+      out: [image]
     capacities: {mem: 24000}
     evict_cost: 20
     concurrencyLimit: 1
@@ -1261,6 +1285,15 @@ models:
     # uploads box-wide, "provide annotated reference images", which is what
     # gufo-image-studio bridges) are served by this same server; not exercised
     # on this entry yet, the way flux-3's were on 2026-12-17.
+    # in/out: text-to-image answered through the router on 2026-12-17 (the
+    # smoke test's PNG), and image input the same day on /v1/images/edits - a
+    # 2.3 MiB reference edit answered 200 in 41.7 s. The built-in is a
+    # reference DiT by design; mask uploads stay rejected box-wide ("provide
+    # annotated reference images"), as everywhere. out: [image] is new to this
+    # config; the badge's only source is this block.
+    capabilities:
+      in: [text, image]
+      out: [image]
     capacities: {mem: 33000}
     evict_cost: 20
     concurrencyLimit: 1
