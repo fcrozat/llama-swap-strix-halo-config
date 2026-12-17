@@ -369,11 +369,13 @@ models:
     # engine 44333, device 40490 - the 44288 trough this was rounded from holds
     # on the running build, so the claim stands. This entry runs the auto
     # cache-ram default, so the peak is a floor and the margin covers it.
-    # in/out driven 2026-12-17 on 0.42.0: a /v1/chat/completions request
-    # answered 'pong' (finish=stop). Driven on a standalone serve, not the
-    # router: gufo refuses a second container over the shared /gufo_cache
-    # ("cache directory ownership unavailable") while qwen4 is resident, so
-    # the entry could not load beside it; a private --cache-disk loaded fine.
+    # in/out driven 2026-12-17: a /v1/chat/completions request answered
+    # 'pong' (finish=stop), on a standalone serve with a private --cache-disk.
+    # Not through the router: gufo refuses a second container over the shared
+    # /gufo_cache ("cache directory ownership unavailable") while qwen4 is
+    # resident, so the entry cannot load beside it - confirmed on both 0.42.0
+    # and 0.43.0, where a router request 500s on the load_failed. The pool says
+    # the pair fits (119000 <= 124000); the engine's cache lock says no.
     # Text-only by construction (no --mmproj in cmd).
     capabilities:
       in: [text]
