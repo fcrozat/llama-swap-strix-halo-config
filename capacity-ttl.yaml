@@ -1466,12 +1466,16 @@ models:
     # sidecar. Measured 13:43 inside the window: baseline 115682, trough
     # 109647, settled 109752, peak 6035 MiB, with a real chat reply (115
     # tokens, 601.9 prefill tps / 110.5 decode tps) sent through the swap.
-    # The claim rounds the measured peak up. A text-only reply landed; no
-    # image request has, so [text, image] is NOT claimed - [text] only. Retaken
-    # 2026-12-01 in the 14:35 window on 0.7.0: peak 6056, engine 5958, device
-    # 4727 - 0.3% off 6035, claim stands.
+    # The claim rounds the measured peak up. Retaken 2026-12-01 in the 14:35
+    # window on 0.7.0: peak 6056, engine 5958, device 4727 - 0.3% off 6035,
+    # claim stands. The image input is proven by a request, not claimed from a
+    # field: 2026-12-17 a 128x128 PNG through the swap answered "a red square",
+    # and a control green square answered "a square, and it is green" - it
+    # tracks the image, so in is [text, image]. The sidecar was already inside
+    # the 6035 peak (--mmproj loads at startup), so the image path adds no
+    # memory and the claim is unchanged.
     capabilities:
-      in: [text]
+      in: [text, image]
       out: [text]
     capacities: {mem: 6500}
     evict_cost: 5
