@@ -1741,6 +1741,9 @@ models:
     # TODO.md §10. Measured directly 2026-12-08 in a pinned clean window on
     # 0.41.0: host peak 6162, engine 6075, device 5814 - under Base's 6271 and
     # under the 6500 bound, as the no-speaker-encoder argument predicts.
+    # Driven 2026-12-17: a /v1/audio/speech with voice "serena" returned a
+    # valid 3.6 s WAV and /v1/audio/voices?model= lists the nine names, so
+    # out: [audio] is proven by a request, not inherited (§11).
     capabilities:
       in: [text]
       out: [audio]
@@ -1773,6 +1776,9 @@ models:
     # that bound rounded up. Not measured here; TODO.md §10. Measured directly
     # 2026-12-08 in a pinned clean window on 0.41.0: host peak 6031, engine
     # 5951, device 5814 - under Base's bound and under the 6500 claim. Stands.
+    # Driven 2026-12-17: a /v1/audio/speech with a non-empty `instructions`
+    # returned a valid 2.6 s WAV, so out: [audio] is proven by a request, not
+    # inherited (§11).
     capabilities:
       in: [text]
       out: [audio]

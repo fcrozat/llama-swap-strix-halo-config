@@ -1545,20 +1545,21 @@ Still open:
   which the registry does not offer for `qwen3-tts` (it offers the Base
   variant only).
 
-## 11. The other two TTS variants: on the box, never loaded
+## 11. The other two TTS variants: on the box, loaded and proven 2026-12-17
 
 Committed 2026-11-27 as 31b0d3a, the same evening as §10. `qwen3-tts`
 CustomVoice and VoiceDesign are two entries with the Base entry's shape and
-Base's claim. `-validate` reads 25 models where it read 23. They are **not
-applied** - no restart was taken, so nothing on the running box knows these
-ids exist - and neither checkpoint has been loaded here, so this section is
-the only place the two are described honestly: what was read off the engine
-and the repository, against what has been observed.
+Base's claim. `-validate` reads 25 models where it read 23. They were **not
+applied** when written - no restart was taken - but they are in the served
+config now and both were loaded and driven 2026-12-17 (the resolution is at
+the end of this section), which closes the requests it left open. What follows
+is what was read off the engine and the repository against what has been
+observed.
 
 | entry | the voice comes from | claim | claim's source |
 |---|---|---|---|
-| `qwen3-tts-customvoice` | `voice`, one of nine | 6500 | inherited |
-| `qwen3-tts-voicedesign` | a non-empty `instructions` | 6500 | inherited |
+| `qwen3-tts-customvoice` | `voice`, one of nine | 6500 | measured 12-08, driven 12-17 |
+| `qwen3-tts-voicedesign` | a non-empty `instructions` | 6500 | measured 12-08, driven 12-17 |
 
 **The variants are a config value, not a build.** The loader takes exactly
 three shapes - "qwen3_tts: expected a supported 12Hz 1.7B CustomVoice,
@@ -1606,29 +1607,26 @@ variant beside flash-next is 125000 against a 124000 ceiling, so the third one
 asked for evicts somebody. Three 6500-class audio rows now carry a
 second-hand pair among them.
 
-Still open, in the order that costs least first:
+Resolved 2026-12-17 - four of the five. Both variants were loaded through the
+swap and driven, each returning a valid RIFF/WAVE, mono 16-bit PCM at 24 kHz:
+CustomVoice with `voice: "serena"` gave 3.60 s of audio, VoiceDesign with a
+non-empty `instructions` gave 2.56 s. What each costs was measured directly on
+0.41.0 in the 12-08 sweep the entries already record (CustomVoice peak 6162,
+VoiceDesign 6031, both under the 6500 bound as the no-speaker-encoder argument
+predicts), and CustomVoice re-confirmed it on 0.43.0 at a 6114 MiB load delta,
+so the claim stands on the build that is running. `GET /v1/audio/voices` does
+report the roster: it answers 200 with the nine CustomVoice names (aiden,
+dylan, eric, ono_anna, ryan, serena, sohee, ...) under the
+`gufo.audio-tts-api.v1` schema, but only with `?model=` naming the entry - with
+no model id it 404s "no model id could be identified". The `language` trap is
+kept: `language: "en"` answers 500 "unsupported Qwen3-TTS language: en",
+the full name as on Base. qwen4 and both variants then sat ready together with
+no eviction, 87000 of the 124000 pool.
 
-- **Load each once and read its own delta.** The claims are inherited. Half a
-  window each, `podman logs ls-<id>` for the `load_started` -> `load_completed`
-  `host_available_mib` pair, no meminfo row needed.
-- **Prove one request each through the swap**, the way §10 proved Base.
-  CustomVoice: `voice: "serena"`. VoiceDesign: `instructions: "…"` - and note
-  the field is `instructions`, OpenAI's own name for it, not `instruct`.
-  Everything cited above about request fields comes from the binary's error
-  strings ("this TTS model requires a 'voice' speaker", "unsupported
-  Qwen3-TTS speaker: ", "VoiceDesign requests require non-empty
-  'instructions'", "instructions are not supported by this TTS model", "voice
-  presets are not supported by this TTS model") plus the `model`/`input`/
-  `voice` typing line. That is the same class of evidence as the inkling2
-  `input_modalities` claim AGENTS warns about, and gets the same treatment:
-  ask the engine, do not quote the field.
-- Whether `GET /v1/audio/voices` reports the nine CustomVoice names, the
-  registered Base presets, or nothing. The route is in the binary; its content
-  is not known here.
-- No concurrency test, same caveat as §10: `concurrencyLimit: 2` is a floor,
-  not a measured limit.
-- Whether the two variants keep Base's `language` trap (full name, `en`
-  answers 500). Same engine, so assumed until asked.
+Still open, the one that is a floor rather than a finding: the concurrency
+test. `concurrencyLimit: 2` on both is the same conservative floor §10 and the
+LFM3 audio rows carry, not a measured limit, and nothing has run two speech
+requests at once.
 
 ## 12. fastasfuck is on the box: one measured claim and the things still open
 
