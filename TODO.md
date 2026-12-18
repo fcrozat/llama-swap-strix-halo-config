@@ -228,12 +228,15 @@ not retaken today is now a figure for 0.41.0 or 0.42.0, not 0.43.0 - the eight
 measured on 0.41.0 (§1) are a version stale again, and as 0.42.0 did, 0.43.0
 moves Qwen4's decode and reworks host page budgeting, so qwen4's 74000 above
 all wants a retake. And `gufo-ds41`, staged 2026-12-16 for `--context 262144`,
-`--sessions 3` and `concurrencyLimit 3` to match qwen4's shape, carries a claim
-(122000) that now belongs to a configuration nothing has measured: the expert
-cache is granted what the sessions leave, so the third session and the doubled
-per-session KV are expected to come out of that grant rather than a larger
-total, but a pinned re-take is owed before 122000 is quoted again, on a box
-where the margin is ~1 GiB and SwapTotal is 0.
+`--sessions 3` and `concurrencyLimit 3` to match qwen4's shape, carried a claim
+(122000) that belonged to a configuration nothing had measured. Retaken
+2026-12-18 on the staged config, and the expert-cache grant held: base 123802
+-> trough 1142 = 122660 MiB peak (engine delta 122562, device 120343), 131.3 s
+to an answered chat. The third session and the doubled per-session KV came out
+of the grant as predicted - the total rose only 660 MiB over the 131072/2-session
+figure - and for the first time on a ds41 window the FLOOR did not trip (the
+1142 trough cleared 1000), so it is a clean row. The claim moves to 123000; the
+margin is still ~1.1 GiB and SwapTotal is 0.
 
 ## 1. The ten entries that were guesses, measured
 

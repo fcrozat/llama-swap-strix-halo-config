@@ -555,8 +555,20 @@ models:
     # host wait/token, and an expert the cache no longer holds is an SSD read
     # during decode. The first load that runs this config is the check (its
     # load_completed host delta and the cache grant line), and a pinned
-    # run-mem-sweep.sh re-take is owed before this claim is quoted again:
+    # run-mem-sweep.sh re-take was owed before this claim is quoted again:
     # SwapTotal is 0 and the margin is about 1 GiB.
+    #
+    # Retaken 2026-12-18 on the staged config (262144 context, 3 sessions),
+    # the first load to run it: base 123802 -> trough 1142 = 122660 MiB peak,
+    # the engine's own delta 122562, device 120343, 131.3 s to an answered chat
+    # through the swap. The expert-cache grant absorbed the third session and
+    # the doubled per-session KV as the staging predicted - the total rose 660
+    # MiB over the 131072/2-session figure, not the ~20 GiB a naive doubling
+    # implies. And for the first time on a ds41 window the FLOOR did not trip:
+    # the 1142 MiB trough cleared the 1000 floor, so this is a clean row, not
+    # the decode-voided kind the earlier windows returned. The claim moves to
+    # 123000 (next 500 up from the peak); the margin is still ~1.1 GiB and
+    # SwapTotal is still 0.
     # in/out is the chat default shape, cited not driven: text-only by
     # construction (no --mmproj in cmd), and the entry answers
     # /v1/chat/completions in daily use. Not driven 2026-12-17 - the 122000
@@ -566,7 +578,7 @@ models:
     capabilities:
       in: [text]
       out: [text]
-    capacities: {mem: 122000}
+    capacities: {mem: 123000}
     evict_cost: 60
     concurrencyLimit: 3
 
