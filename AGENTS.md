@@ -513,11 +513,13 @@ Traps around gufo:
   `--mmproj` moved the same way and is a core `serve llm` option now, which is
   why the entry keeps it with no module installed.
 - After `podman pull`, run `./run-gufo.sh ext update` for whatever the store
-  still holds - one module today: `lfm3`, which is the only runner for the five
-  LFM3 entries since no lfm3 arch appears in the Built list. `deepseek41flash`
-  left this rule at 0.41.0 (built-in, its store copy removed 2026-12-08 rather
-  than updated), and `gufo-ds41`'s `--stream-experts` is a built-in extension
-  option now - `serve llm --help` carries it tagged `(deepseek41)`.
+  still holds - three modules today: `lfm3` (the five LFM3 entries), `krea2`
+  (gufo-krea2-turbo) and `flux_klein` (gufo-flux3-klein), each the only runner
+  for its entries since none of the three archs appears in the Built list.
+  `deepseek41flash` left this rule at 0.41.0 (built-in, its store copy removed
+  2026-12-08 rather than updated), and `gufo-ds41`'s `--stream-experts` is a
+  built-in extension option now - `serve llm --help` carries it tagged
+  `(deepseek41)`.
   A stale module takes down everything that needs it, not one entry, and says so
   only as a warning: both `not built for this gufo` lines sat in an otherwise
   healthy `ls-gufo-flash-next` for two days - image of 2026-11-29, store rebuilt
