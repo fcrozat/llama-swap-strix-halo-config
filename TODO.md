@@ -240,6 +240,19 @@ figure - and for the first time on a ds41 window the FLOOR did not trip (the
 1142 trough cleared 1000), so it is a clean row. The claim moves to 123000; the
 margin is still ~1.1 GiB and SwapTotal is 0.
 
+Qwen4's retake, same day, the next window: pinned clean window on 0.43.0 with
+the pi-adapted LoRA registered - the entry's shape as it serves now - 0 voided,
+the pin proven refused on every non-loopback address: base 122786 -> trough
+81197 = peak 41589 (engine 41442, device 36649), 24.6 s to an answered chat.
+Host ~ engine to 1 MiB and device lower, the agreement the composition rests
+on, and 41589 against 0.41.0's 41245 is 0.8% apart: the page-budgeting rework
+did not move the t0 resident set. The suggested 42000 is again the cold-load
+peak with the 8192 cache and the full KV not yet in, ruled out the same way;
+the composed terms are unchanged (weights 35390, the cache proven resident
+earlier today, state 23320 on the load line, the adapter's ~56 MiB of staging
+inside rounding). The claim stays 74000 - now a pinned sweep's word on the
+engine and adapter actually serving, where the 12-08 retake was 0.41.0's.
+
 Then the same day, ds41 came off the hand-placed copy altogether. The entry had
 been loading DeepSeek-V4.1-Flash-1017 (GSQ-RCO-IQ1_M) from a tree that
 `gufo model install` never pinned; a fresh AD-IQ2_XS pull of 1214 - also not a
