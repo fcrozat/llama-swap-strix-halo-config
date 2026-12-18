@@ -1127,6 +1127,21 @@ models:
     # from load against the 8 GiB budget, so no RAM tier hides beyond the ledger.
     # The faf lesson in full: the cache grows into its budget after the load peak.
     # 74000 is proven, not lowered. TODO.md §13 has the lines.
+    #
+    # 2026-12-18 (second window): the 0.43.0 retake TODO.md's bump note asked
+    # for, and the first with the pi-adapted LoRA registered - the entry's shape
+    # as it serves now. Pinned clean window, 0 voided, pin proven refused on
+    # every non-loopback address: base 122786 -> trough 81197 = peak 41589
+    # (engine 41442, device 36649), 24.6 s to an answered chat. Host ~ engine
+    # to 1 MiB and device lower - the agreement this composition rests on -
+    # and 41589 against 0.41.0's 41245 is 0.8% apart, so the page-budgeting
+    # rework did not move the t0 resident set. The suggested 42000 is again the
+    # cold-load peak with the 8192 cache and the full KV not yet in, ruled out
+    # the same way. Composed terms unchanged: weights 35390, the cache proven
+    # resident above, state 23320 on the load line, the adapter's ~56 MiB of
+    # staging inside rounding. The claim stays 74000 - now a pinned sweep's
+    # word on the engine and adapter actually serving, where the 12-08 retake
+    # was 0.41.0's.
     capacities: {mem: 74000}
     # 2026-12-18: priced on measured demand, off the placeholder. The activity
     # log (15574 requests over 24 days, Nov 24 - Dec 18) puts qwen4 first by a
