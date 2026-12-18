@@ -59,9 +59,11 @@ is what the listing looked like on 2026-11-24. Two engines cannot answer the
 question about themselves at all, so their blocks are the only source there. Gufo is
 read for a context length only, which is why the `--mmproj` entries claim
 `in: [text, image]` by hand, and hipfire reports no context length at all, so its
-prober takes the listing only. `tools` stays unset on all of them: no tool call
-is proven on this box, and the rule above applies - a claim is a client sending
-requests that fail.
+prober takes the listing only. `tools` stayed unset on all of them until
+2026-12-18, when function calling was first proven on this box - on qwen4, under
+its production default, which now carries `capabilities.tools: true`. The rest
+stay unset until each answers a tools request the same way: the rule above
+applies, a claim is a client sending requests that fail.
 
 Health is `/health` (swap) and `/ready` (a loaded engine) - except fastasfuck,
 which has no `/ready` and is checked on `/health` by its own `checkEndpoint`.

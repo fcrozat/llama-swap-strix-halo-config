@@ -2061,7 +2061,14 @@ but not live.
 * `evict_cost` - **answered 2026-12-18**, the note above: qwen4 was 69.3% of
   15574 measured requests, so the whole set was re-ranked by demand (60/50/40/
   30/20/5); qwen4 30 -> 60, ds41 60 -> 30, 24 of 29 entries moved.
-* `tools` unset, as everywhere on this box.
+* `tools` - **answered 2026-12-18**: function calling proven on qwen4 under the
+  production default (thinking on). A `tools` request answered
+  `finish_reason tool_calls` with a well-formed `get_weather({"city":"Paris"})`,
+  and feeding the result back answered coherently (`finish_reason stop`) - the
+  first tool call proven on this box. `capabilities.tools: true` now sits on
+  qwen4; discovery reads no tools off gufo, so the block is the source. The other
+  gufo entries are unproven - proving each needs a window, since loading one
+  evicts the resident qwen4.
 * The chat-template patch no longer applies. 0.43.0 builds `qwen4_35b_a3b`
   `0.1.0` in and refuses a module over a built-in whose code it exports to
   dependents - as inkling2 did in §8, and deepseek41flash on 0.41.0 - so the

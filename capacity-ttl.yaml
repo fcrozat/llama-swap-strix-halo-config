@@ -1020,6 +1020,14 @@ models:
     capabilities:
       in: [text, image]
       out: [text]
+      # Function calling proven on this box 2026-12-18 under the production
+      # default (thinking on): a tools request answered finish_reason tool_calls
+      # with a well-formed get_weather({"city":"Paris"}), and feeding the result
+      # back answered coherently (finish_reason stop). 18 reasoning tokens - the
+      # think span does not crowd the call out. Set per AGENTS.md's rule - a claim
+      # is a request that answers; discovery does not read tools off gufo, so the
+      # block is the only source. TODO §13 carries the probe.
+      tools: true
     # Measured 2026-12-04, pinned window, one load alone: base 124024, trough
     # 82138, so the host gave up 41886; the engine said 41806 and
     # gpu_device_used_mib 40358 - three instruments inside 1.5 GiB, unlike the
