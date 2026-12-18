@@ -1000,6 +1000,26 @@ models:
     # gufo_serve_tail: gufo honours the last repeated flag, the same override
     # run-gufo.sh relies on ("CLI flags come after, so both can override these
     # same keys"). Only this entry moves to 256k; the tail is untouched.
+    #
+    # --lora 2026-12-18: the harness adapter from
+    # https://huggingface.co/blog/qwen4-harness-adapters, converted from
+    # harness-hub/Qwen4-35B-A3B-pi-adapted (PEFT, r=32, alpha=64, 10 layers x
+    # q/k/v/o = 80 factor tensors) into gufo's text-LoRA GGUF format. The
+    # conversion is a byte copy with re-declared dims: PEFT stores lora_A
+    # [rank, in] and lora_B [out, rank] row-major, which is exactly the memory
+    # of GGUF tensors with dims [in, rank] and [rank, out] (fastest dim first),
+    # per gufo v0.43.0's ReadTextAdapter and its text_lora fixtures. Verified
+    # two ways before the flag went in: the 80 factor tensors are byte-exact
+    # against the PEFT source, and base + (alpha/r)*B@A reproduces harness-hub's
+    # merged Q8_0 rows at centered cos >= 0.999985 across 20 sampled rows
+    # (5 layers x 4 projections) - so the runtime multiplier alpha/r = 2 is the
+    # official merge's, and the site names (blk.N.attn_{q,k,v,output}.weight)
+    # are the ones the engine's own schema expects. Applied by default: no
+    # --lora-init-without-apply, so every request gets the adapter without a
+    # per-request lora field; a client can still scale it per request. Memory:
+    # the file is 27.5 MiB and registration stages FP32 copies host and device
+    # (~56 MiB total), inside the composed 74000 claim below. Revert is one
+    # line: delete the flag, restart.
     cmd: |
       ${gufo_pod} --env GUFO_MODELS_DIR=/models ${gufo_image} ${gufo_serve_llm}
       ${gufo_sessions} ${gufo_serve_tail}
@@ -1007,6 +1027,7 @@ models:
       --speculative dflash2
       --dflash-model /models/qwen4-35b-a3b-q4/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf
       --mmproj /models/qwen4-35b-a3b-q4/mmproj-BF16.gguf
+      --lora /models/qwen4-35b-a3b-q4/Qwen4-35B-A3B-pi-adapted-lora.gguf
       --served-model-name qwen4-35b-a3b
       --cache-ram-bytes 8589934592
       --context 262144
