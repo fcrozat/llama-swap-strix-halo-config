@@ -2014,13 +2014,53 @@ into its budget after the load peak, and on qwen4 it grows into all of it. The
 stays beside it as the floor it is. This removes the last reason the claim was
 uncertain; it does not lower it.
 
+### 2026-12-18: evict_cost priced on measured demand - the whole set re-ranked
+
+The `evict_cost: 30` on qwen4 was a placeholder - "no traffic history to price
+this on yet". The traffic history exists: the router's activity log
+(`/api/metrics/activity`, paginated) holds 15574 requests over 24 days
+(Nov 24 - Dec 18), and qwen4 dominates it. By request count:
+
+    qwen4         10793   69.3%   <- the dominant model
+    flash-next     3288   21.1%
+    inkling         798    5.1%
+    faf-flash-next  328    2.1%
+    ds41            131    0.8%
+    ...             <60 each; 8 entries with zero
+
+Sustained, not a burst: 15 straight days (Dec 4-18, ~700/day, peaks 1772, 1325,
+1173), and multi-client - one tailnet node via caddy (6113 requests)
+plus localhost agents (4445). 96% of qwen4's input tokens are cache hits
+(1.18B of 1.23B), so the RAM-cache work above is paying off in production.
+
+The old ranking was inverted against this: ds41 sat at 60 - highest, tied with
+the never-used q8 variants - on a reload-cost reading, while qwen4, at 69% of
+demand, sat at 30. Demand and reload-cost disagree on who should sit on top; the
+call was demand (2026-12-18). The whole set was re-ranked, one tier per band:
+
+    60  qwen4             10793
+    50  flash-next         3288
+    40  inkling, faf        798, 328
+    30  ds41                131
+    20  the live tail       57..1, 16 entries: lfm3-*, qwen3-*, the image
+                            models, gufo-27b, qwen3.8-*, ornith, d1-omni
+    5   never-asked           0, 8 entries: the q8 variants, openjev, laya,
+                            hipfire-*
+
+24 of 29 entries moved; flash-next (50), the three image models (20) and
+hipfire-4b (5) already sat on their tier. evict_cost is now eviction order by
+who actually asks; it prices no claim and touches no other field. The change is
+inert until the next announced restart (WATCH_CONFIG=false), so it is committed
+but not live.
+
 ### Still open on this entry
 
 * Throughput at more than one stream - **answered 2026-12-18**, the note above:
   four concurrent full-context streams batch to 534.4 tok/s aggregate;
   `physical_execution_width: 1` serialises prefills but not decodes.
-* `evict_cost: 30` is a placeholder inherited from inkling with no traffic
-  history behind it (§2 is that count).
+* `evict_cost` - **answered 2026-12-18**, the note above: qwen4 was 69.3% of
+  15574 measured requests, so the whole set was re-ranked by demand (60/50/40/
+  30/20/5); qwen4 30 -> 60, ds41 60 -> 30, 24 of 29 entries moved.
 * `tools` unset, as everywhere on this box.
 * The chat-template patch no longer applies. 0.43.0 builds `qwen4_35b_a3b`
   `0.1.0` in and refuses a module over a built-in whose code it exports to

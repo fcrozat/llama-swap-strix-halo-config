@@ -412,7 +412,7 @@ models:
       in: [text]
       out: [text]
     capacities: {mem: 45000}
-    evict_cost: 40
+    evict_cost: 20
     concurrencyLimit: 4
 
   # REMOVED 2026-12-08 with gufo 0.41.0: the release drops DeepSeek V4 Flash
@@ -599,7 +599,7 @@ models:
       in: [text]
       out: [text]
     capacities: {mem: 122000}
-    evict_cost: 60
+    evict_cost: 30
     concurrencyLimit: 3
 
   gufo-flash-next:
@@ -932,7 +932,7 @@ models:
     # same price as flash-next, so this 30 no longer says "cheap to restore" -
     # it says "wanted far less": 38 requests against flash-next's 8302 in the
     # last 72 h. It is still the one that leaves.
-    evict_cost: 30
+    evict_cost: 40
     concurrencyLimit: 4
 
   # Qwen4 35B-A3B: the arch 0.40.0 added to core, so this entry needs no module
@@ -1099,10 +1099,15 @@ models:
     # The faf lesson in full: the cache grows into its budget after the load peak.
     # 74000 is proven, not lowered. TODO.md §13 has the lines.
     capacities: {mem: 74000}
-    # No traffic history to price this on yet, so it starts where inkling sits:
-    # mid-set, leaves before flash-next, keeps the small entries. Raise it when
-    # the journal says who actually asks for it (TODO.md §2 is that count).
-    evict_cost: 30
+    # 2026-12-18: priced on measured demand, off the placeholder. The activity
+    # log (15574 requests over 24 days, Nov 24 - Dec 18) puts qwen4 first by a
+    # wide margin - 10793 requests, 69.3% of all demand, sustained 15 straight
+    # days (Dec 4-18) and multi-client: one tailnet node via caddy
+    # (6113) + localhost agents (4445). The whole set was re-ranked by demand on
+    # the same reading - qwen4 60, flash-next 50, inkling + faf 40, ds41 30, the
+    # live tail 20, the never-asked 5 - so evict_cost is now eviction order by
+    # who actually asks. TODO.md §13 carries the counts and the scheme.
+    evict_cost: 60
     concurrencyLimit: 4
 
   # Krea 2 Turbo, text-to-image and img2img: the krea2 module registers the
@@ -1272,9 +1277,10 @@ models:
     # README's 27.24 s warm sits between the two. concurrencyLimit 1 on the
     # krea2 evidence: the load's queue_budget line says cap=runtime
     # (observed=3 budget=8 expected_max=5), the same line krea2's cap rests on.
-    # evict_cost 20 mirrors krea2's floor, not a measurement: the image models
-    # leave before the chat ones, and which of the two leaves first is the
-    # router's, on memory the pool already prices.
+    # evict_cost 20 is the demand-tiered live-tail floor (2026-12-18 re-rank),
+    # where the image models' low measured demand lands them; they still leave
+    # before the higher-demand chat ones, and which leaves first is the router's,
+    # on memory the pool already prices.
     #
     # Editing runs on this same server and route: /v1/images/edits, multipart/
     # form-data - image[] carries the reference(s), prompt the target, optional
@@ -1399,8 +1405,9 @@ models:
   # (their endpoints are not the chat route, so the sweep's drive leg
   # returned 404; the three load legs measured, and the real requests were
   # sent just afterwards).
-  # evict_cost is the small floor of the set, not a measurement: these are
-  # 2B-class models and the resident default here is the big-model set.
+  # evict_cost is the demand-tiered live-tail floor, 20 (2026-12-18 re-rank);
+  # these 2B-class models measure low (lfm3-audio-tts 57, lfm3-1.7b 33 requests
+  # in 24d) and sit at 20, up from the 5 a type-based reading had given them.
   #
   # The numbers are 0.6.2's and have not been retaken on 0.7.0. What was
   # retaken is the text entry's reasoning behaviour, and 0.6.2 has no
@@ -1487,7 +1494,7 @@ models:
       in: [text]
       out: [text]
     capacities: {mem: 5500}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 4
 
   lfm3-vl-2b:
@@ -1519,7 +1526,7 @@ models:
       in: [text, image]
       out: [text]
     capacities: {mem: 6500}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 4
 
   # The two audio entries are the same weights served through two different
@@ -1557,7 +1564,7 @@ models:
       in: [audio]
       out: [text]
     capacities: {mem: 3500}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 2
 
   lfm3-audio-tts:
@@ -1586,7 +1593,7 @@ models:
       in: [text]
       out: [audio]
     capacities: {mem: 3500}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 2
 
   # d1-Omni-2B serves the /v1/systemone decision endpoint, not a text chat:
@@ -1622,7 +1629,7 @@ models:
     # 0.7.0, so the row is proven by the engine's own load_completed and not by
     # an answered decision.
     capacities: {mem: 4000}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 2
 
 #  # Qwen3 family, from the gufo image's built-in qwen3_asr and qwen3_tts
@@ -1664,7 +1671,7 @@ models:
       in: [audio]
       out: [text]
     capacities: {mem: 6000}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 2
 
   qwen3-tts:
@@ -1700,7 +1707,7 @@ models:
       in: [text]
       out: [audio]
     capacities: {mem: 6500}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 2
 
   # The other two variants of this engine. The loader admits exactly three
@@ -1789,7 +1796,7 @@ models:
       in: [text]
       out: [audio]
     capacities: {mem: 6500}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 2
 
   qwen3-tts-voicedesign:
@@ -1824,7 +1831,7 @@ models:
       in: [text]
       out: [audio]
     capacities: {mem: 6500}
-    evict_cost: 5
+    evict_cost: 20
     concurrencyLimit: 2
 
   # The four hipfire claims are full-context worst cases composed from the
@@ -1854,7 +1861,7 @@ models:
       out: [text]
       context: 262144
     capacities: {mem: 29000, npu: 1}
-    evict_cost: 30
+    evict_cost: 5
 
   hipfire-35b-a3b:
     name: Ornith 1.5 35B A3B mq4 (hipfire)
@@ -1873,7 +1880,7 @@ models:
       out: [text]
       context: 262144
     capacities: {mem: 25000, npu: 1}
-    evict_cost: 30
+    evict_cost: 5
 
   hipfire-4b:
     name: Qwen3.5 4B mq4 (hipfire)
@@ -1919,7 +1926,7 @@ models:
       out: [text]
       context: 262144
     capacities: {mem: 95000, npu: 1}
-    evict_cost: 30
+    evict_cost: 5
 
   laya:
     name: Laya Q8_0 (test)
@@ -1949,7 +1956,7 @@ models:
     # descriptions. Deterministic (0.1013/0.8987 to the last digit on repeat)
     # and usage reports output_tokens 0 because nothing is generated.
     capacities: {mem: 2500}
-    evict_cost: 1
+    evict_cost: 5
     concurrencyLimit: 4
 
   openjev-q4:
@@ -1968,7 +1975,7 @@ models:
     # why it waited for the window. Its 501 on /v1/chat/completions is by
     # design, not a fault: a systemone decision model, schema in TODO.md §1.
     capacities: {mem: 24000}
-    evict_cost: 1
+    evict_cost: 5
     concurrencyLimit: 4
 
   ornith-35b-a3b:
@@ -1988,7 +1995,7 @@ models:
       in: [text]
       out: [text]
     capacities: {mem: 29000}
-    evict_cost: 30
+    evict_cost: 20
     concurrencyLimit: 4
 
   qwen3.6-27b-q8:
@@ -2013,7 +2020,7 @@ models:
       in: [text]
       out: [text]
     capacities: {mem: 58000}
-    evict_cost: 60
+    evict_cost: 5
     concurrencyLimit: 1
 
   qwen3.8-27b:
@@ -2044,7 +2051,7 @@ models:
       in: [text]
       out: [text]
     capacities: {mem: 42000}
-    evict_cost: 40
+    evict_cost: 20
     concurrencyLimit: 1
 
   qwen3.8-27b-q8:
@@ -2064,7 +2071,7 @@ models:
       in: [text]
       out: [text]
     capacities: {mem: 56000}
-    evict_cost: 60
+    evict_cost: 5
     concurrencyLimit: 1
 
   qwen3.8-35b-a3b:
@@ -2083,7 +2090,7 @@ models:
       in: [text]
       out: [text]
     capacities: {mem: 28000}
-    evict_cost: 30
+    evict_cost: 20
     concurrencyLimit: 4
 
   # fastasfuck: the .faf format, and the third engine to hold a Flash Next.
@@ -2162,7 +2169,7 @@ models:
     # long one pays more than the load's worth, and nothing here says how much.
     # Not 50: it is the cheapest reload of the big entries, and the tier is
     # elastic - it hands memory back rather than being torn from a full pool.
-    evict_cost: 30
+    evict_cost: 40
     # 1048576 tokens across 4 slots (file:14,18): the "1M context" upstream
     # advertises is four conversations of 262144, not one, so 4 is the ceiling
     # the engine enforces by memory as well as the one written here.
