@@ -1089,6 +1089,15 @@ models:
     # not lower it. The sweep's suggested 41500 is the cold load with the 8192
     # cache bound not yet resident - the peak-read-as-bill the comment above
     # rules out. The claim stays 74000.
+    #
+    # 2026-12-18: the 8192 cache bound is proven resident, not just composed.
+    # Under sustained long-prompt load the cache log shows ledger_ram_bytes at
+    # 8588550343 - 99.98% of the 8 GiB budget_bytes - and refuses further captures
+    # on reason=byte_capacity. The grant was 8 GiB from load; the question was
+    # whether it would be used, and it was, in full. host_available fell 8281 MiB
+    # from load against the 8 GiB budget, so no RAM tier hides beyond the ledger.
+    # The faf lesson in full: the cache grows into its budget after the load peak.
+    # 74000 is proven, not lowered. TODO.md §13 has the lines.
     capacities: {mem: 74000}
     # No traffic history to price this on yet, so it starts where inkling sits:
     # mid-set, leaves before flash-next, keeps the small entries. Raise it when
