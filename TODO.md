@@ -253,6 +253,39 @@ earlier today, state 23320 on the load line, the adapter's ~56 MiB of staging
 inside rounding). The claim stays 74000 - now a pinned sweep's word on the
 engine and adapter actually serving, where the 12-08 retake was 0.41.0's.
 
+The batch retake, the same evening: the remaining thirteen gufo claims, three
+pinned windows of five, 0 voided across all of them, every non-loopback probe
+refused. That closes "every gufo claim not retaken today is now a figure for
+0.41.0 or 0.42.0" - with the ds41 and qwen4 rows above, every gufo entry has
+now been measured on 0.43.0.
+
+    entry                  claim   peak   eng    dev    sugg   verdict
+    gufo-flash-next        112000  98417  95429  92458  98500  stands - the floor again (12-08: 98806);
+                                                                 the claim prices the warm set
+    gufo-inkling            49500  40774  40687  36368  41000  stands - recomposed 48966 -> 49000
+    gufo-27b                45000  44284  44162  39006  44500  stands
+    gufo-qwen-image-21      33000    479    383    289     -   not priceable this way (below)
+    gufo-krea2-turbo        36500    434    372    289     -   not priceable this way
+    gufo-flux3-klein        24000    433    328    289     -   not priceable this way
+    lfm3-1.7b                5500   5325   5257   4023   5500  stands
+    lfm3-vl-2b               6500   6245   6157   4733   6500  stands
+    lfm3-audio-asr           3500   3168   3105   2817   3500  stands
+    lfm3-audio-tts           3500   2921   2825   2613   3000  stands
+    d1-omni-2b               4000   3498   3418   2925   3500  stands
+    qwen3-asr                6000   5682   5604   5172   6000  stands
+    qwen3-tts                6500   6655   6534   6187   7000  MOVES to 7000 - the larger
+                                                                 instrument clears the bound
+    qwen3-tts-customvoice    6500   6245   6165   5877   6500  stands
+    qwen3-tts-voicedesign    6500   6138   6075   5877   6500  stands
+
+One method gap the batch names rather than hides: the three image entries came
+back UNDROVE with ~400 MiB peaks. The sweep drives /v1/chat/completions, and
+on a diffusion model that request errors before the image weights are ever
+exercised - the rows price a near-empty load, so their claims (33000, 36500,
+24000) are untouched, not confirmed. Pricing them needs a driven image
+request per entry, which the sweep has no switch for; until then those three
+stand on whatever proved them when they landed.
+
 Then the same day, ds41 came off the hand-placed copy altogether. The entry had
 been loading DeepSeek-V4.1-Flash-1017 (GSQ-RCO-IQ1_M) from a tree that
 `gufo model install` never pinned; a fresh AD-IQ2_XS pull of 1214 - also not a

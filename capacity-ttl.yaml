@@ -408,6 +408,9 @@ models:
     # of 124000. gufo_cache_27b gives this entry its own continuation cache,
     # the per-model shape --cache-disk wants, and the contention is gone.
     # Text-only by construction (no --mmproj in cmd).
+    # Retaken 2026-12-18 on 0.43.0, pinned clean window: peak 44284 (engine
+    # 44162, device 39006), suggested 44500 - the 45000 claim covers the
+    # measured row and stands.
     capabilities:
       in: [text]
       out: [text]
@@ -659,6 +662,10 @@ models:
     # this entry runs the auto cache-ram default (capped 32 GiB), and 98806 sits
     # ~13 GiB under the 111.8 GiB warm resident set this claim prices, exactly
     # the gap a not-yet-filled cache makes. The claim stands at 112000.
+    # Retaken 2026-12-18 on 0.43.0, pinned clean window: cold first-answer
+    # peak 98417 (engine 95429, device 92458) - 0.4% under the 12-08 row's
+    # 98806, the same floor. The claim still prices the warm resident set the
+    # 32 GiB auto cache fills into; unchanged.
     capacities: {mem: 112000}
     # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
     evict_cost: 50
@@ -922,6 +929,10 @@ models:
     # after it: 40968 + 8192 = 49160, rounded up to 49500. This is the
     # re-measurement the 50000 was waiting on; the sweep's suggested 41000 is
     # the cold floor with the cache bound not yet resident, not the bill.
+    # Retaken 2026-12-18 on 0.43.0: host peak 40774 (engine 40687, device
+    # 36368) - 0.5% under the 12-08 row's 40968. Recomposed the documented
+    # way: 40774 + 8192 = 48966, rounds to 49000; the 49500 claim covers it
+    # and stands.
     capabilities:
       in: [text, image]
       out: [text]
@@ -1747,10 +1758,14 @@ models:
     # the sweep's meminfo row. Retaken 2026-12-08 in a pinned clean window on
     # 0.41.0: host peak 6352, engine 6293, device 6124 - the larger instrument
     # rounds to the 6500 the claim already is. Stands.
+    # Retaken 2026-12-18 on 0.43.0, same method: host peak 6655, engine 6534,
+    # device 6187 - the larger instrument now rounds to 7000, past the 6500
+    # bound. The claim moves with it; 6500 would under-claim the measured
+    # resident set, the one direction this file does not keep.
     capabilities:
       in: [text]
       out: [audio]
-    capacities: {mem: 6500}
+    capacities: {mem: 7000}
     evict_cost: 20
     concurrencyLimit: 2
 
