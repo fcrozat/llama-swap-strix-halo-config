@@ -244,9 +244,13 @@ macros:
   # to point one at either - `gufo model list` calls inkling-2-mini-loom
   # "installed, no loaded extension offers it" there. The Nix-built gufo this
   # block used to serve (gufo-nix volume, loom/ symlinks) is gone; TODO §6.
-  ds41_dir: /models/DeepSeek-V4.1-Flash-1017
-  ds41_q: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M
-  ds41_draft: DeepSeek-V4.1-Flash-1017-DSpark-draft-Q2K-Q4K.gguf
+  # The ds41 path macros, rewired 2026-12-18 to the gufo-pinned 1214
+  # (deepseek41): the package root holds the DSpark drafter and the weights
+  # live one level down under UD-IQ2_XXS/, so ds41_q carries that
+  # subdirectory and the entry's -00001-of-00006 shard loads all six.
+  ds41_dir: /models/deepseek41
+  ds41_q: UD-IQ2_XXS/DeepSeek-V4.1-Flash-1214-UD-IQ2_XXS
+  ds41_draft: DeepSeek-V4.1-Flash-1214-DSpark-draft-Q2K-Q4K.gguf
   # The three Inkling 2 Mini files the entry below loads, in one directory: the
   # mainline-layout weights, the original DSpark drafter and the ggml-org
   # projector. Inkling-2-Mini-GGUF/README.md in the store carries each file's
@@ -467,7 +471,7 @@ models:
   # 122000; see the entry below).
 
   gufo-ds41:
-    name: DeepSeek V4.1 Flash IQ1_M (gufo, dspark, streamed experts)
+    name: DeepSeek V4.1 Flash UD-IQ2_XXS (gufo, dspark, streamed experts)
     # useModelName goes upstream; aliases are the names clients may use
     # (includeAliasesInList advertises them in /v1/models)
     useModelName: DeepSeek V4.1 Flash
@@ -569,6 +573,22 @@ models:
     # the decode-voided kind the earlier windows returned. The claim moves to
     # 123000 (next 500 up from the peak); the margin is still ~1.1 GiB and
     # SwapTotal is still 0.
+    #
+    # 2026-12-18, rewired to the gufo-pinned 1214 and re-taken in a pinned
+    # window the same day: the entry loads deepseek41 (UD-IQ2_XXS weights,
+    # DSpark drafter) in place of DeepSeek-V4.1-Flash-1017 (GSQ-RCO-IQ1_M).
+    # base 123374 -> trough 1399 = 121975 MiB peak, the engine's own delta
+    # 121753, device 119843, 188.7 s to an answered chat through the swap. The
+    # 1399 MiB trough cleared the 1000 FLOOR, so this is a clean row, not a
+    # decode-voided one. The claim moves to 122000 (next 500 up from the peak),
+    # 1000 under the carried 1017 figure: the expert-cache grant is adaptive -
+    # "what the sessions leave" - so the larger UD-IQ2_XXS base bought a
+    # smaller grant, and the total tracks the pool minus a margin rather than
+    # scaling with the base, landing slightly under the 123000 the staging note
+    # expected. Margin is ~1.4 GiB, SwapTotal is still 0. The rewire is live -
+    # the window's own restart applied it, the load answered through the swap -
+    # and 122000 rides the next announced restart; until then the router
+    # carries 123000, above the measurement and so safe.
     # in/out is the chat default shape, cited not driven: text-only by
     # construction (no --mmproj in cmd), and the entry answers
     # /v1/chat/completions in daily use. Not driven 2026-12-17 - the 122000
@@ -578,7 +598,7 @@ models:
     capabilities:
       in: [text]
       out: [text]
-    capacities: {mem: 123000}
+    capacities: {mem: 122000}
     evict_cost: 60
     concurrencyLimit: 3
 
