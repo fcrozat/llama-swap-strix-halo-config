@@ -140,11 +140,13 @@ Two open items, both the kind that look like nothing:
    llama-swap declines to start it (§2). ds41 is parked, so the largest live
    claim is now faf-flash-next at 115000, then gufo-deepseek 113000 and
    gufo-flash-next 112000, and the ceiling could come down towards them - not
-   all the way to 115000, because §12 holds that figure as a composed claim
-   still awaiting the RAM-tier demonstration, so the ceiling follows that
-   measurement rather than leading it. What is left is the difference between
-   refusing and admitting a co-tenant that fills a box with no swap. Move it
-   with the arithmetic beside it, and retake it the day a module lands.
+   all the way to 115000 on faith alone. §12's RAM-tier demonstration it waited on
+   is now done (2026-12-17): faf's cache does not give memory back under pressure,
+   so 115000 is a measured figure, and the ceiling can be reconsidered against a
+   confirmed floor rather than only following a claim it was waiting to prove.
+   What is left is the difference between refusing and admitting a co-tenant that
+   fills a box with no swap. Move it with the arithmetic beside it, and retake it
+   the day a module lands.
 2. **Eight live gufo entries have no figure for the build that is running.**
    0.40.0 is up, and since the restart that installed it the router has started
    two containers - the flash-next preload and Qwen4 - so exactly one gufo
@@ -1692,18 +1694,27 @@ left, in the order that costs least:
    which `65.5 GiB of weights loaded in 13.0 s`, with the weights already in the
    page cache from two probes that morning - a cold NVMe read is unmeasured, so
    `healthCheckTimeout: 900` stays generous on purpose.
-2. **The co-residency test, which is the one that can lower the claim.** Load a
-   small model beside it and watch `MemAvailable` while the second one lands.
-   The RAM tier has no cap of its own; it is held only by
-   `prompt-cache-ram-margin-gib = 4` and a writer-side watch that reads
-   `/proc/meminfo` once a second and frees entries down to margin + 1 GiB when
-   anything else grows (`serve/prompt_cache.hpp`, `Options::ram_watch_*`, whose
-   own comment says freeing only the shortfall let a hog growing 0.5 GiB/s outrun
-   a 2 s watch). If `MemAvailable` holds above ~5 GiB while a second model loads,
-   then the tier behaves here as it is written to behave and this row can come
-   down toward the 94332 that was resident at first token - worth about 21000 MiB
-   of pool, which is most of a mid-sized entry. If it does not hold, 115000 stays
-   and this section says so.
+2. **The co-residency test, which is the one that can lower the claim.** Done
+   2026-12-17 in two pinned windows; the answer is no - **115000 stays**, and the
+   ~21000 MiB is not freed. The mechanism the test was written against: the RAM
+   tier has no cap of its own, held only by `prompt-cache-ram-margin-gib = 4` and
+   a writer-side watch that reads `/proc/meminfo` once a second and frees entries
+   down to margin + 1 GiB when anything else grows (`serve/prompt_cache.hpp`,
+   `Options::ram_watch_*`, whose own comment says freeing only the shortfall let a
+   hog growing 0.5 GiB/s outrun a 2 s watch). What the windows measured: the tier
+   grows without a cap - 24 varied unique prompts, ~850 MiB each with no plateau,
+   took MemAvailable 30030 -> 9931, so the ~20 GiB cache portion of the claim
+   (115000 - 94332) is real, not theoretical. But under that pressure a 6500-claim
+   second model drove MemAvailable to a 3838 trough; the watch fired - a transient
+   rise to 5544, ~1700 MiB freed - and then MemAvailable settled at 4470, under
+   the 5 GiB the watch is written to hold. faf kept ~18-20 GiB of the tier, so it
+   does not give back enough to drop the claim toward 94332. The first window had
+   grown the tier only 1124 MiB (one prompt), leaving a 6500 second model at
+   MemAvailable 21115 - above the margin, but vacuously, the watch never firing;
+   the second window is the one that applies real pressure. The positives the
+   window did earn: the tier grows linearly to ~20 GiB, and a second model within
+   the pool's ~9000 MiB of headroom over the claim coexists with a full tier
+   without OOM - MemAvailable held 4470, no eviction, no abort.
 
 3. **A first real request, with headroom.** `thinking = on` (file:72) and
    `thinking-cap = 0` (file:73): the cap is in the weights, not the server, so
