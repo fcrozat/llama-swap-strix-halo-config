@@ -1929,12 +1929,45 @@ and does not lower it; the sweep's suggested 41500 is the cold load with the
 rules out. The four-sessions-at-full-context figure item 2 wants is still not
 taken.
 
+### 2026-12-18: the four-session window, and throughput at four streams
+
+Item 2 of the three-that-could-lower-the-claim is taken, and with it the first
+open bullet below. A cold-load window - pool emptied and settled at 123423 MiB,
+pin proved (LAN and tailscale :8080 both refused, loopback 200), no foreign model
+seen, 347 s end to end. Two caveats: the four sessions filled to 253372 prompt
+tokens, 97% of the 262144 window rather than 100%; and this session is served by
+qwen4, so the pool could not stay empty between the unload and the reload - the
+whole measurement is one synchronous call with no inference in flight.
+
+* **Throughput at four streams.** Four concurrent full-context requests, ~253372
+  prompt tokens and 500 completion tokens each: per-stream decode 116.8 / 122.0 /
+  150.7 / 144.9 tok/s, **aggregate 534.4** (the sum of the four), prefill
+  2988-3262 tok/s. `physical_execution_width: 1` serialises the prefills - the
+  four wall times stagger 111 / 198 / 281 / 347 s - while the decodes batch
+  together. So four at once is not a cliff; the 58.5 tok/s recorded above was the
+  single vision request and was never a decode figure to weigh this against.
+
+* **Four sessions at full context: the resident set.** Trough 63934 against the
+  123423 empty-pool baseline - a peak of **59489 MiB** above the empty pool - and
+  the post-window steady state holds at ~61006, so the four sessions' KV is
+  retained, not a transient that bounced. Weights are 35390, leaving ~18000-19500
+  for the four sessions at 97% context.
+
+  This sits below the composed 74000 and does **not** lower it. The claim carries
+  the full 8192 `--cache-ram-bytes` bound on top of the KV, and the faf lesson
+  (AGENTS.md) is that a retained RAM cache grows into its budget *after* the peak
+  sample - so a post-peak trough is a floor, and on a `SwapTotal: 0` box a claim
+  cut to one is how a co-tenant gets admitted and then evicted into the OOM
+  killer. Whether the cache reached its bound in this window is not settled;
+  item 1 - drive one session with long prompts until MemAvailable stops moving -
+  is the token-priced step that would settle it. Until then 74000 stands and
+  59489 is recorded beside it as a floor.
+
 ### Still open on this entry
 
-* Throughput at more than one stream. 58.5 tok/s decode is gufo's own
-  `completion_tokens_per_second` on a single request (so it excludes the load,
-  unlike the 26.9 s in the sweep row), but `physical_execution_width: 1` under
-  `requested_logical_concurrency: 4` says nothing about four at once.
+* Throughput at more than one stream - **answered 2026-12-18**, the note above:
+  four concurrent full-context streams batch to 534.4 tok/s aggregate;
+  `physical_execution_width: 1` serialises prefills but not decodes.
 * `evict_cost: 30` is a placeholder inherited from inkling with no traffic
   history behind it (§2 is that count).
 * `tools` unset, as everywhere on this box.
