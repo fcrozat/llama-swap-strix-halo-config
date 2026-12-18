@@ -2073,10 +2073,20 @@ but not live.
   `0.1.0` in and refuses a module over a built-in whose code it exports to
   dependents - as inkling2 did in §8, and deepseek41flash on 0.41.0 - so the
   store's `0.2.0+sharp.1` from `~/strix/gufo-extension-qwen4-chat-template`
-  was removed store-only and qwen4 serves on the built-in. The smoke test
-  answers coherently, but a subtle template regression would not show there.
-  If the patch mattered it has to be built into gufo via `GUFO_EXTENSION_DIRS`;
-  the source is still on disk.
+  was removed store-only and qwen4 serves on the built-in. **Checked
+  2026-12-18: no regression.** The built-in is gufo's compiled official Qwen
+  template, not an approximation: gufo validates it against rendered-byte
+  goldens plus complete token sequences on the real GGUF tokenizer
+  (`src/families/qwen/text/reference/` is data only), and it carries the
+  special tokens, the effort instructions, Qwen XML tool framing, system
+  hoisting and the continuation tag `qwen4-reasoning-compiled-v1` (traits.cpp);
+  its git history is fixes - tool-value parsing, tool-image order, template-hash
+  recognition. Tool calls answer on it (#21's probe). The only functional delta
+  from the removed Sharp template is its terseness block - a concision
+  instruction on the system turn, never quality-benchmarked (Sharp README
+  Status), with the official effort guidance still applying. Restoring it would
+  mean rebuilding against 0.43.0 via `GUFO_EXTENSION_DIRS` and re-vendoring the
+  v0.42.0-pinned kernel headers - a style call; the source is on disk.
 
 ## 14. 0.40.0 left two modules unbuilt, so six entries are parked
 
