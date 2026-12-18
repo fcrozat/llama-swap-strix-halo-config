@@ -240,6 +240,26 @@ figure - and for the first time on a ds41 window the FLOOR did not trip (the
 1142 trough cleared 1000), so it is a clean row. The claim moves to 123000; the
 margin is still ~1.1 GiB and SwapTotal is 0.
 
+Then the same day, ds41 came off the hand-placed copy altogether. The entry had
+been loading DeepSeek-V4.1-Flash-1017 (GSQ-RCO-IQ1_M) from a tree that
+`gufo model install` never pinned; a fresh AD-IQ2_XS pull of 1214 - also not a
+pinned file - landed its hc_attn_fn at q8_0, the kind of drift a pinned artifact
+cannot have. `gufo model install deepseek41` pulled the 1214 the way
+deepseek41flash 0.7.0 declares it - revision and SHA-256, `gufo model verify`
+confirming the full 306 GB byte-for-byte - and the entry now points at those
+bytes (UD-IQ2_XXS weights, the DSpark drafter), loader and artifact one contract.
+The pinned window that measured it is the first load of the pinned bytes: base
+123374 -> trough 1399 = 121975 MiB peak (engine delta 121753, device 119843),
+188.7 s to an answered chat, and the 1399 trough cleared the FLOOR again, so
+another clean row. The claim moves to 122000, 1000 under the 123000 above: the
+expert-cache grant is adaptive, so the larger UD-IQ2_XXS base bought a smaller
+grant and the total tracks the pool minus a margin rather than scaling with the
+base. The rewire is live - the window's own restart applied it and the load
+answered through the swap - and 122000 rides the next announced restart; until
+then the router carries 123000, above the measurement and safe. The superseded
+AD-IQ2_XS copy is off the store with the cleanup that made room: 284 GB, the
+disk back from 90% to 75%.
+
 ## 1. The ten entries that were guesses, measured
 
 Measured on 2026-11-24, swap pinned to loopback for the whole window (AGENTS.md,
