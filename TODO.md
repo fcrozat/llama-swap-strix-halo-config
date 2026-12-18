@@ -1978,10 +1978,41 @@ whole measurement is one synchronous call with no inference in flight.
   (AGENTS.md) is that a retained RAM cache grows into its budget *after* the peak
   sample - so a post-peak trough is a floor, and on a `SwapTotal: 0` box a claim
   cut to one is how a co-tenant gets admitted and then evicted into the OOM
-  killer. Whether the cache reached its bound in this window is not settled;
-  item 1 - drive one session with long prompts until MemAvailable stops moving -
-  is the token-priced step that would settle it. Until then 74000 stands and
-  59489 is recorded beside it as a floor.
+  killer. Whether the cache reached its bound in this window was unsettled when
+  this was written; item 1 - drive one session with long prompts until
+  MemAvailable stops moving - was the token-priced step that would settle it.
+  It is settled now, without a dedicated drive (the note below): under sustained
+  long-prompt load the RAM tier fills to its bound, so 74000 stands, proven.
+
+### 2026-12-18: item 1 settled - the RAM cache fills to its bound, 74000 proven
+
+The cache question the four-session window left open is settled, and it cost no
+dedicated drive. This session *is* the drive: qwen4 has run long prompts
+continuously - its context grew past 232k tokens - and the cache log now shows
+the RAM tier full. Three fields on the `capture_refused` line carry it:
+
+    budget_bytes=8589934592        the 8.0 GiB RAM budget (--cache-ram-bytes 8192)
+    ledger_ram_bytes=8588550343    7.998 GiB - 99.98% of the budget
+    reason=byte_capacity           captures refused: the RAM ledger is at budget
+
+`ledger_ram_bytes` climbed from 13377575 (12.8 MiB, the empty tier at
+`ram_admission`) to 8582105832 (7.99 GiB) to 8588550343 (7.998 GiB), and the
+engine now refuses further captures on `byte_capacity` - the "stops moving"
+condition, observed directly rather than inferred. The grant was 8 GiB from load
+(`own_grant_bytes=8589934592`); the question was whether it would be used, and
+it was, in full. Note the distinction the window could not settle: the cache had
+*not* filled within the four-session window - that is why the window read 59489
+as a floor - but it does fill under sustained load afterward.
+
+The physical side agrees. host_available fell from 85609 MiB at `load_completed`
+(empty tier) to 77328 now: a 8281 MiB drop against the 8 GiB budget. Had the
+4.5 GiB `backing_committed_bytes` been a RAM tier the drop would be near
+12.5 GiB; it is 8, so no RAM hides beyond the ledger and the backing is the disk
+tier. The faf lesson (AGENTS.md) applies in full - a retained RAM cache grows
+into its budget after the load peak, and on qwen4 it grows into all of it. The
+8192 cache term is real. **74000 stands, now proven rather than composed**; 59489
+stays beside it as the floor it is. This removes the last reason the claim was
+uncertain; it does not lower it.
 
 ### Still open on this entry
 
