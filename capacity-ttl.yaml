@@ -1224,6 +1224,11 @@ models:
     # measured, not guessed). At 36500 of the 124000 pool it fits beside
     # qwen4's 74000 and the cheap entries, and is evicted for - or evicts -
     # the two 100 GiB+ claims.
+    # Retaken 2026-12-19 in a pinned clean window, image-driven (the sweep's
+    # DRIVE_IMAGE=1, /v1/images/generations at 1024x1024 - the shape this
+    # claim was measured at): peak 36235 (engine 36142), 0 voided. The
+    # standalone 36012 is confirmed to 0.6% and the 36500 claim covers it.
+    # Stands.
     #
     # Speed, this box's own: 42.4 s for the first 1024x1024 / 8 steps (the
     # on-demand upload included), 27.6 s warm - the README's 31.4 s warm sits
@@ -1358,10 +1363,15 @@ models:
     # img2img 17.3 s, multipart image[]). out: [image] is new to this config;
     # the webui badge has no other source, gufo discovery carrying context
     # length only.
+    # Retaken 2026-12-19 in a pinned clean window, image-driven (the sweep's
+    # DRIVE_IMAGE=1, /v1/images/generations at 1024x1024): peak 24061 (engine
+    # 23984), 0 voided - the peak clears the 24000 bound, so the claim moves
+    # up to 24500 the way the sweep rounds; 24000 would under-claim the
+    # measured resident set.
     capabilities:
       in: [text, image]
       out: [image]
-    capacities: {mem: 24000}
+    capacities: {mem: 24500}
     evict_cost: 20
     concurrencyLimit: 1
 
@@ -1440,10 +1450,14 @@ models:
     # reference DiT by design; mask uploads stay rejected box-wide ("provide
     # annotated reference images"), as everywhere. out: [image] is new to this
     # config; the badge's only source is this block.
+    # Retaken 2026-12-19 in a pinned clean window, image-driven (the sweep's
+    # DRIVE_IMAGE=1, /v1/images/generations at 1024x1024): peak 33089 (engine
+    # 33037), 0 voided - the standalone 32821 is confirmed to 0.8%, and the
+    # peak clears the 33000 bound, so the claim moves up to 33500.
     capabilities:
       in: [text, image]
       out: [image]
-    capacities: {mem: 33000}
+    capacities: {mem: 33500}
     evict_cost: 20
     concurrencyLimit: 1
 
