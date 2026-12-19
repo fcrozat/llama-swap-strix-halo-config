@@ -19,7 +19,7 @@
 # Two things this writes outside this tree, both secrets-or-state and neither
 # committed: ~/.config/gufo-image-studio/env (the swap key under the two token
 # names the patched server reads, rewritten from ~/.config/llama-swap/api-key
-# on every install, so a rotation is a re-run) and the token patch applied to
+# on every install, so a rotation is a re-run) and the two patches applied to
 # the ~/strix/gufo-image-studio checkout (idempotent; a hunk that no longer
 # applies is a loud stop, not a silent skip).
 
@@ -103,17 +103,24 @@ command -v podman >/dev/null || die "podman not installed"
   die "no studio checkout at $STUDIO_DIR/server.py —
      git clone https://github.com/accemlcc/gufo-image-studio.git $STUDIO_DIR"
 
-# --- token patch ----------------------------------------------------------------
-# Two env-fallback hunks (GUFO_BACKEND_TOKEN / GUFO_LLM_TOKEN): upstream's UI
-# only sends a backend token for its Unsloth mode, and the swap 401s everything
-# without one. Rewritten-by-marker, applied or loud; the run script carries the
-# same block and the two move together.
-if ! grep -q GUFO_BACKEND_TOKEN "$STUDIO_DIR/server.py"; then
-  git -C "$STUDIO_DIR" apply "$SRC/backend-token-env-fallback.patch" ||
-    die "the token patch no longer applies to $STUDIO_DIR/server.py — upstream
-       moved it; rebuild the patch (two env-fallback hunks) before installing"
-  echo "applied backend-token-env-fallback.patch to $STUDIO_DIR"
-fi
+# --- local deltas ---------------------------------------------------------------
+# backend-token-env-fallback.patch: upstream's UI only sends a backend token
+# for its Unsloth mode, and the swap 401s everything without one, so
+# _backend_token and the enhancer get env fallbacks. image-model-filter.patch:
+# narrows /api/models to GUFO_IMAGE_MODELS, drops "Auto" and defaults the
+# dropdown to the first image id, so the router's config order cannot put a
+# ~123 GiB chat model one click away from a generation. Marker present in
+# server.py = done; a hunk that no longer applies is a loud stop. The run
+# script carries the same block and the copies move together.
+apply_patch() { # $1 patch file, $2 marker that says "already applied"
+  grep -q "$2" "$STUDIO_DIR/server.py" && return 0
+  git -C "$STUDIO_DIR" apply "$1" ||
+    die "$(basename "$1") no longer applies to $STUDIO_DIR/server.py — upstream
+       moved it; rebuild the patch before installing"
+  echo "applied $(basename "$1") to $STUDIO_DIR"
+}
+apply_patch "$SRC/backend-token-env-fallback.patch" GUFO_BACKEND_TOKEN
+apply_patch "$SRC/image-model-filter.patch" GUFO_IMAGE_MODELS
 
 # --- secret ---------------------------------------------------------------------
 # Rewritten by grep+append, never sed: a key is arbitrary bytes and a delimiter
