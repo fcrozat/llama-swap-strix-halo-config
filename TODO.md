@@ -2515,12 +2515,16 @@ inherited:
 
 So the rule §15 left open is measured and it is real, keyed on Sec-Fetch-Site:
 Basic serves direct navigation and same-origin, refuses any embedding from
-another origin - same-site included - while Bearer is unaffected. What remains
-untested is only the browser UX layer above the rule (no browser on this box):
-whether a cross-site link click into `/llama-swap/ui/` survives the 401-popup
-resend that the table predicts will 403. A second tailnet node with its own
-trust store is still the check for the tailnet half, and still needs another
-device.
+another origin - same-site included - while Bearer is unaffected.
+
+The two remainders were then closed by hand the same day, from a browser and a
+second tailnet node, and every prediction held: direct `/llama-swap/ui/` pops
+the Basic prompt and loads with the key; a cross-site link click into it 403s
+after the popup resend, exactly as the table predicts; a same-site console
+fetch gets 403 on Basic and 200 on Bearer; and from the second node, `/health`
+is 200 without a key, `/v1/models` 401 without and 200 with, and the
+tailscale-CA certificate is accepted by that node's trust store. The tailnet
+half of the front is now proven off this box, not just through it.
 
 ## 16. `:8080` answers only to a key now, and where that cost real measurement
 
