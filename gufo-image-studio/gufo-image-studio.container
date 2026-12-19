@@ -11,7 +11,7 @@
 # the tree root is the same deployment in ad-hoc foreground form — the wiring
 # in the two moves together. The studio checkout itself lives at
 # ~/strix/gufo-image-studio (a plain clone; nothing vendored) and carries two
-# local deltas, backend-token-env-fallback.patch and image-model-filter.patch,
+# local deltas, backend-token-env-fallback.patch and model-list-filters.patch,
 # applied here by install.sh.
 #
 # Why through the swap and not beside it: the studio is the only image UI here
@@ -49,13 +49,18 @@ ContainerName=gufo-image-studio
 # quietly 401ing every generation.
 Environment=GUFO_IMAGE_URL=http://host.containers.internal:8080
 Environment=GUFO_LLM_URL=http://host.containers.internal:8080
-# The image ids this deployment offers, narrowed server-side by
-# image-model-filter.patch: the swap's /v1/models lists every configured id
-# in config order and the first is DeepSeek V4.1 Flash — a ~123 GiB chat
-# model whose load evicts the resident one and fails on the route anyway.
-# These are capacity-ttl.yaml's serve image aliases; adding an image model
-# to the swap means appending it here and in run-gufo-image-studio.sh.
+# The two dropdowns, narrowed server-side by model-list-filters.patch: the
+# swap's /v1/models lists every configured id in config order, the first is
+# DeepSeek V4.1 Flash — a ~123 GiB chat model whose load evicts the resident
+# one and fails on the route anyway — and both dropdowns default to an "Auto"
+# (empty model) the router rejects. Each whitelist orders its dropdown by the
+# list, so the first id is the default selection. The image aliases are
+# capacity-ttl.yaml's serve image entries; the chat list leads with the
+# mid-sized 27b because it fits beside a resident model (74000 + 45000 of
+# the 124000 pool) instead of starting with a ~112 GiB-class one. Adding a
+# model to the swap means appending it here and in run-gufo-image-studio.sh.
 Environment=GUFO_IMAGE_MODELS=Qwen-Image-2.1-Turbo,Krea-2-Turbo,FLUX.3-Image-Klein
+Environment=GUFO_LLM_MODELS="qwen3.8-27b,Qwen4-35B-A3B,Inkling-2-Mini,DeepSeek V4.1 Flash,Qwen3.8 Flash Next"
 EnvironmentFile=%h/.config/gufo-image-studio/env
 
 # --- what is exposed and where the data lives -----------------------------------
