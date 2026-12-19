@@ -2635,3 +2635,29 @@ to buy nothing.
   journal, so "who is still trying without a key" is answered by the live
   `/logs/stream/http` stream rather than by `journalctl`. Twelve seconds of it after
   the flip showed only the exporter's authenticated 200s.
+
+## 17. MiniMax H3: video on the swap, and the claim priced off a floor
+
+Added 2026-12-19: `minimax-h3`, gufo's text-to-video-and-audio entry (built-in
+`minimax_h3` since 0.43.0), weights the user-obtained FL2VA tree at
+`${dir}/MiniMax-H3` pinned to revision 42ed227e, job artifacts under
+`${home}/.local/share/gufo/h3-jobs`. Two facts the setup settled:
+
+- **The router has no `/v1/videos` route.** llama-swap v277's model-detection
+  table covers chat/images/audio/responses and nothing video-shaped, so a bare
+  `POST /v1/videos` is a router 404 before any container starts. The working
+  spelling is the passthrough: `POST /upstream/minimax-h3/v1/videos`, which
+  starts the model on demand like any other request. A dev-preset job
+  (256x256, 4 steps) ran end to end through it in ~50 s.
+- **The load is lazy and the job's hold is transient.** `weights=lazy`: the
+  load moves 14 MiB and `/ready` answers immediately; the resident set appears
+  in the denoiser phase and is given back on completion. Dev-preset measurement
+  on this box: 43590 MiB free baseline, 11352 trough, 32238 MiB held, engine
+  and host agreeing inside 14 MiB.
+
+Open: the claim (45000) is priced off the dev floor plus upstream's one
+full-resolution figure (40.0 GiB denoiser peak, same gfx1151) - no `exact` or
+`exact-1344x768` generation has run on this box, and neither the timings nor
+the peak of a real job are measured here. Re-take with `run-mem-sweep.sh`
+before the claim is quoted as tight, and note the pool arithmetic prices a
+co-tenant against a transient, not a warm set.
