@@ -126,6 +126,10 @@ macros:
   # workaround; /var/cache is root-owned and unwritable here without sudo, so
   # this sits under $HOME like gufo_ext does.
   gufo_cache_27b: ${home}/.local/share/gufo/cache-27b
+  # `serve video`'s persistent job storage (--root); its default `video-jobs`
+  # is relative and lands in the container's unwritable cwd, so the entry gets
+  # a real directory of its own, mounted rw at /h3-jobs.
+  gufo_h3_jobs: ${home}/.local/share/gufo/h3-jobs
   # installed by ./run-gufo.sh ext install. One module lives here: lfm3 0.8.0,
   # whose providers are the only runners for the five entries of the LFM3
   # family below - no lfm3 arch appears in `gufo --version`'s Built extensions
@@ -215,6 +219,25 @@ macros:
     ${gufo_pod} ${gufo_image} gufo serve --host 0.0.0.0 --port 8080 tts
   gufo_decision_run: >-
     ${gufo_pod} ${gufo_image} gufo serve --host 0.0.0.0 --port 8080 decision
+  # The video shape (MiniMax H3): same pod, image and binding as gufo_pod plus
+  # one more rw volume for the job root, duplicated rather than parameterised
+  # for the same reason as gufo_pod_27b. `serve video` takes neither the llm
+  # sessions nor the family tail; it carries --model, --root and --ttl, and
+  # runs one video at a time with one queued (HTTP 429 past that).
+  gufo_video_pod: >-
+    podman run --pull=newer --rm --replace --name ls-${MODEL_ID} --device
+    /dev/dri --device /dev/kfd --group-add keep-groups --ulimit memlock=-1
+    --userns keep-id:uid=1000,gid=1000 --volume ${dir}:/models:ro --volume
+    ${gufo_cache}:/gufo_cache:rw,z --volume
+    ${gufo_ext}:/home/gufo/.local/share/gufo/extensions:rw,z --volume
+    ${gufo_h3_jobs}:/h3-jobs:rw,z --env
+    GUFO_EXTENSIONS_DIR=/home/gufo/.local/share/gufo/extensions --env
+    SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt --publish
+    127.0.0.1:${PORT}:8080
+  gufo_video_run: >-
+    ${gufo_video_pod} ${gufo_image} gufo serve --host 0.0.0.0 --port 8080
+    video --model /models/MiniMax-H3 --root /h3-jobs --ttl 3600
+    --served-model-name minimax-h3
   # The image shape, same pod and binding: `serve image` is a core subcommand
   # and the krea2 module (below, at its entry) registers the provider. The
   # family tail's sessions, reasoning and cache flags are `serve llm`'s; the
@@ -1458,6 +1481,60 @@ models:
       in: [text, image]
       out: [image]
     capacities: {mem: 33500}
+    evict_cost: 20
+    concurrencyLimit: 1
+
+  # MiniMax H3, gufo's text-to-video-and-audio model (FL2VA), built into the
+  # image since 0.43.0 (minimax_h3 0.1.0 under Built extensions) - no module,
+  # no ext update. Weights are the user-obtained MiniMaxAI/MiniMax-H3 FL2VA
+  # tree (gated, Community License accepted out of band) at
+  # ${dir}/MiniMax-H3, pinned to revision 42ed227e (LICENSE sha256 matches the
+  # pinned 59b99642...); gufo verifies the files at load and refuses missing,
+  # partial or modified ones. The server writes job artifacts under --root
+  # (/h3-jobs, TTL 3600 s) and serves POST /v1/videos; one video at a time,
+  # one queued, 429 past that (the load's queue_budget says cap=1, observed).
+  #
+  # ROUTING: llama-swap v277 has no /v1/videos in its model-detection route
+  # table, so a bare POST /v1/videos is a router 404 - clients reach the model
+  # through the passthrough instead: POST
+  # /upstream/minimax-h3/v1/videos (starts the model on demand like any other
+  # request). ${gufo_h3_jobs} must exist on the host before the first start:
+  # podman refuses a missing volume source here ("statfs ... no such file or
+  # directory"), which surfaces as the swap's "upstream command exited
+  # prematurely".
+  minimax-h3:
+    name: MiniMax H3 (gufo, built-in minimax_h3, text-to-video)
+    useModelName: minimax-h3
+    aliases:
+      - MiniMax H3
+    cmd: |
+      ${gufo_video_run}
+    cmdStop: podman stop ls-minimax-h3
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # Measured 2026-12-19, standalone container on this box, dev preset
+    # (development-256, 22 frames, 4 steps, no audio): the load itself moves
+    # nothing - weights=lazy, host_available 43557 -> 43543 at load_completed -
+    # and the job's resident set appears in the denoiser phase: host MemAvailable
+    # trough 11352 against a 43590 baseline = 32238 MiB held, the engine's own
+    # line agreeing inside 14 MiB, and the stop giving all of it back (the
+    # weights are released on completion, so nothing stays resident between
+    # jobs). The dev preset is the FLOOR, not the bill: the claim is priced off
+    # upstream's one measured figure for the real work - a 40.0 GiB peak for a
+    # single full-resolution (1344x768x124) denoiser evaluation on this same
+    # gfx1151 - plus headroom for the VAE decode and audio path, and rounded up
+    # the way the sweep rounds. An exact-preset generation has not been run on
+    # this box yet; re-take before quoting the claim as tight. Upstream's
+    # component inventory (prompt encoder 62.1, AdaLN precompute 24.4, DiT core
+    # 37.4, video VAE 9.7, audio VAE 0.6 GiB) is a phase inventory that must
+    # not be summed - the measurement above is why. The server is a second
+    # shape from the image entries: it holds its peak only DURING a job and
+    # returns it after, so the pool arithmetic here prices a co-tenant against
+    # a transient, the way fastasfuck's RAM tier does rather than a warm set.
+    capabilities:
+      in: [text]
+      out: [video]
+    capacities: {mem: 45000}
     evict_cost: 20
     concurrencyLimit: 1
 
