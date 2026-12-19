@@ -1,5 +1,5 @@
 diff --git a/index.html b/index.html
-index 62df4e1..985f192 100644
+index 62df4e1..1b0db94 100644
 --- a/index.html
 +++ b/index.html
 @@ -3605,7 +3605,9 @@
@@ -12,31 +12,58 @@ index 62df4e1..985f192 100644
  
        const us = data.unsloth_status;
        if (us && !us.loaded) {
+@@ -4837,7 +4839,9 @@
+         sel.appendChild(opt);
+       }
+       if (models.includes(saved)) sel.value = saved;
++      else if (data.filtered && models.length) sel.value = models[0];
+       else if (models.length === 1) sel.value = models[0];
++      if (data.filtered) { const a = sel.querySelector('option[value=""]'); if (a) a.remove(); }
+       state.llmConnState = "ok";
+       state.llmModelName = sel.value || models[0] || "";
+     } catch {
 diff --git a/server.py b/server.py
-index 1f29ad2..6b35a12 100755
+index 1f29ad2..dc7dc22 100755
 --- a/server.py
 +++ b/server.py
-@@ -38,6 +38,14 @@ DEFAULT_LLM_URL = os.environ.get("GUFO_LLM_URL", "http://127.0.0.1:8101")
+@@ -38,6 +38,31 @@ DEFAULT_LLM_URL = os.environ.get("GUFO_LLM_URL", "http://127.0.0.1:8101")
  DEFAULT_VIDEO_URL = os.environ.get("GUFO_VIDEO_URL", "http://127.0.0.1:8099")
  PROXY_TIMEOUT_S = int(os.environ.get("GUFO_IMAGE_TIMEOUT", "900"))
  LLM_TIMEOUT_S = int(os.environ.get("GUFO_LLM_TIMEOUT", "60"))
-+# Comma-separated ids this deployment should offer for generation (e.g. the
-+# image models behind a llama-swap). Empty = upstream behaviour: offer every
++# Comma-separated id whitelists for the two model dropdowns (e.g. the image
++# and chat ids behind a llama-swap). Empty = upstream behaviour: offer every
 +# id the backend lists. Set by the deployment (run script / quadlet), not
 +# baked in, so the same checkout serves a filtered swap and an unfiltered
 +# direct gufo server.
 +IMAGE_MODELS_FILTER = tuple(
 +    s.strip() for s in os.environ.get("GUFO_IMAGE_MODELS", "").split(",") if s.strip()
 +)
++LLM_MODELS_FILTER = tuple(
++    s.strip() for s in os.environ.get("GUFO_LLM_MODELS", "").split(",") if s.strip()
++)
++
++
++def _filter_model_data(data, allowed):
++    """data["data"] narrowed to allowed ids, ordered BY allowed.
++
++    The whitelist order is the deployment's decision and becomes the
++    dropdown's first entry, which is the default selection — so a box can
++    put a model that fits beside the resident one first instead of the
++    router's config order putting a ~123 GiB one first.
++    """
++    by_id = {m.get("id"): m for m in data.get("data", []) if isinstance(m, dict)}
++    data["data"] = [by_id[i] for i in allowed if i in by_id]
++    data["filtered"] = True
++    return data
  MAX_BODY_BYTES = 48 * 1024 * 1024  # 48 MiB
  SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
  THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-@@ -893,6 +901,42 @@ class StudioHandler(BaseHTTPRequestHandler):
+@@ -893,6 +918,39 @@ class StudioHandler(BaseHTTPRequestHandler):
              except json.JSONDecodeError:
                  return exc.code, raw
  
-+    def _handle_filtered_models(self) -> None:
-+        """Upstream /v1/models, narrowed to GUFO_IMAGE_MODELS when set.
++    def _handle_filtered_models(self, allowed) -> None:
++        """Upstream /v1/models narrowed to a whitelist, generation-side.
 +
 +        The swap lists every configured id, image and chat alike, and the
 +        first one is not necessarily a model that can answer a generation —
@@ -66,20 +93,29 @@ index 1f29ad2..6b35a12 100755
 +            return
 +        if not isinstance(data, dict):
 +            data = {"data": []}
-+        allowed = set(IMAGE_MODELS_FILTER)
-+        data["data"] = [m for m in data.get("data", []) if isinstance(m, dict) and m.get("id") in allowed]
-+        data["filtered"] = True
-+        self._send_json(HTTPStatus.OK, data)
++        self._send_json(HTTPStatus.OK, _filter_model_data(data, allowed))
 +
      def _handle_llm_models(self) -> None:
          try:
              status, data = self._llm_request("GET", "/v1/models", timeout=10)
-@@ -1117,6 +1161,8 @@ class StudioHandler(BaseHTTPRequestHandler):
+@@ -906,7 +964,10 @@ class StudioHandler(BaseHTTPRequestHandler):
+             msg = data.get("error", {}).get("message") if isinstance(data, dict) else str(data)[:300]
+             self._send_json(status, {"error": {"message": msg or f"HTTP {status}"}})
+             return
+-        self._send_json(HTTPStatus.OK, data if isinstance(data, dict) else {"data": []})
++        data = data if isinstance(data, dict) else {"data": []}
++        if LLM_MODELS_FILTER:
++            data = _filter_model_data(data, LLM_MODELS_FILTER)
++        self._send_json(HTTPStatus.OK, data)
+ 
+     def _handle_llm_enhance(self) -> None:
+         body = self._read_body()
+@@ -1117,6 +1178,8 @@ class StudioHandler(BaseHTTPRequestHandler):
          if path == "/api/models":
              if self._backend_type() == "unsloth":
                  self._handle_unsloth_models()
 +            elif IMAGE_MODELS_FILTER:
-+                self._handle_filtered_models()
++                self._handle_filtered_models(IMAGE_MODELS_FILTER)
              else:
                  self._proxy("GET", "/v1/models")
              return

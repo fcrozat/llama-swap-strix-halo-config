@@ -33,15 +33,20 @@
 # The key itself is read at run time from ~/.config/llama-swap/api-key and
 # never enters this tree.
 #
-# The model list is filtered too, for the same kind of reason: the router's
-# /v1/models lists every configured id in config order, the first is DeepSeek
-# V4.1 Flash — a ~123 GiB chat model whose load evicts whatever is resident
-# and then fails on the route anyway (AGENTS.md's data[0] trap, in a UI).
-# GUFO_IMAGE_MODELS names the swap's image ids (capacity-ttl.yaml's serve
-# image aliases), and image-model-filter.patch narrows /api/models to them
-# server-side, drops the "Auto" option and defaults the dropdown to the
-# first. Adding an image model to the swap means appending its id here and
-# in the quadlet's Environment line — the two copies move together.
+# The model dropdowns are filtered too, for the same kind of reason: the
+# router's /v1/models lists every configured id in config order — the first
+# is DeepSeek V4.1 Flash, a ~123 GiB chat model whose load evicts whatever
+# is resident and then fails on the route anyway (AGENTS.md's data[0] trap,
+# in a UI) — and the studio defaults both dropdowns to "Auto", an empty
+# model the router answers with "no model id could be identified" (measured).
+# Two env whitelists fix both: GUFO_IMAGE_MODELS names the swap's image ids
+# and narrows /api/models; GUFO_LLM_MODELS names the chat ids the prompt
+# enhancer may use and narrows /api/llm/models, keeping it off the TTS/ASR
+# and image ids in the same listing. model-list-filters.patch filters
+# server-side, orders each dropdown BY the whitelist (the deployment's first
+# id becomes the default selection), and drops "Auto" from both. Adding a
+# model to the swap means appending its id here and in the quadlet's
+# Environment lines — the copies move together.
 #
 # The same env carries the prompt enhancer: GUFO_LLM_URL at the swap root, so
 # the Enhance button lists the swap's ids and expands prompts through whatever
@@ -101,7 +106,7 @@ apply_patch() { # $1 patch file, $2 marker that says "already applied"
   echo "applied $(basename "$1") to $STUDIO_DIR"
 }
 apply_patch "$SRC/gufo-image-studio/backend-token-env-fallback.patch" GUFO_BACKEND_TOKEN
-apply_patch "$SRC/gufo-image-studio/image-model-filter.patch" GUFO_IMAGE_MODELS
+apply_patch "$SRC/gufo-image-studio/model-list-filters.patch" GUFO_IMAGE_MODELS
 
 # The swap's key, refused missing rather than started keyless: every /v1/* call
 # through the swap 401s without one, and a silent start would send someone to
@@ -110,9 +115,13 @@ KEY_FILE=${KEY_FILE:-$HOME/.config/llama-swap/api-key}
 [[ -s $KEY_FILE ]] || { echo "missing llama-swap key: $KEY_FILE (one line; see apiKeys in capacity-ttl.yaml)" >&2; exit 1; }
 SWAP_KEY=$(tr -d '\r\n' < "$KEY_FILE")
 SWAP_URL=${SWAP_URL:-http://host.containers.internal:8080}
-# The swap's image ids, for the filter patch. Append here AND in the quadlet's
-# Environment line when capacity-ttl.yaml gains an image model.
+# The swap's image and chat ids, for the filter patch. Append here AND in the
+# quadlet's Environment lines when capacity-ttl.yaml gains a model.
 GUFO_IMAGE_MODELS=${GUFO_IMAGE_MODELS:-Qwen-Image-2.1-Turbo,Krea-2-Turbo,FLUX.3-Image-Klein}
+# Order is the dropdown's order and the enhancer's default: the mid-sized 27b
+# first, because it fits beside a resident model (74000 + 45000 of the
+# 124000 pool) instead of starting with one of the ~112 GiB-class ones.
+GUFO_LLM_MODELS=${GUFO_LLM_MODELS:-qwen3.8-27b,Qwen4-35B-A3B,Inkling-2-Mini,DeepSeek V4.1 Flash,Qwen3.8 Flash Next}
 
 # No devices, no GPU: the studio is the proxy half. The gufo engine that does
 # the work is a llama-swap container, and its memory is the pool's business.
@@ -125,6 +134,7 @@ exec podman run \
   --env GUFO_BACKEND_TOKEN="$SWAP_KEY" \
   --env GUFO_LLM_TOKEN="$SWAP_KEY" \
   --env GUFO_IMAGE_MODELS="$GUFO_IMAGE_MODELS" \
+  --env GUFO_LLM_MODELS="$GUFO_LLM_MODELS" \
   --publish "$PUB:$PORT:$PORT" \
   "$IMAGE" \
   python3 /opt/studio/server.py --host 0.0.0.0 --port "$PORT"

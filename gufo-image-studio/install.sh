@@ -106,12 +106,14 @@ command -v podman >/dev/null || die "podman not installed"
 # --- local deltas ---------------------------------------------------------------
 # backend-token-env-fallback.patch: upstream's UI only sends a backend token
 # for its Unsloth mode, and the swap 401s everything without one, so
-# _backend_token and the enhancer get env fallbacks. image-model-filter.patch:
-# narrows /api/models to GUFO_IMAGE_MODELS, drops "Auto" and defaults the
-# dropdown to the first image id, so the router's config order cannot put a
-# ~123 GiB chat model one click away from a generation. Marker present in
-# server.py = done; a hunk that no longer applies is a loud stop. The run
-# script carries the same block and the copies move together.
+# _backend_token and the enhancer get env fallbacks. model-list-filters.patch:
+# narrows /api/models to GUFO_IMAGE_MODELS and /api/llm/models to
+# GUFO_LLM_MODELS, orders each dropdown by its whitelist (first id = the
+# default selection) and drops "Auto" — the empty model the router rejects —
+# from both, so the router's config order cannot put a ~123 GiB chat model
+# one click away from a generation, nor the enhancer onto TTS/ASR ids. Marker
+# present in server.py = done; a hunk that no longer applies is a loud stop.
+# The run script carries the same block and the copies move together.
 apply_patch() { # $1 patch file, $2 marker that says "already applied"
   grep -q "$2" "$STUDIO_DIR/server.py" && return 0
   git -C "$STUDIO_DIR" apply "$1" ||
@@ -120,7 +122,7 @@ apply_patch() { # $1 patch file, $2 marker that says "already applied"
   echo "applied $(basename "$1") to $STUDIO_DIR"
 }
 apply_patch "$SRC/backend-token-env-fallback.patch" GUFO_BACKEND_TOKEN
-apply_patch "$SRC/image-model-filter.patch" GUFO_IMAGE_MODELS
+apply_patch "$SRC/model-list-filters.patch" GUFO_IMAGE_MODELS
 
 # --- secret ---------------------------------------------------------------------
 # Rewritten by grep+append, never sed: a key is arbitrary bytes and a delimiter
