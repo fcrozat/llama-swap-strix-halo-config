@@ -2497,6 +2497,31 @@ matters more than a front that is loudly failing. And the admin endpoint stays o
 loopback whatever the monitoring stack wants: it takes no credential, and it can
 `/stop` this server or POST it a replacement config. The consumer comes to it.
 
+### Addendum: the two open checks answered - h3 and the cross-site Basic rule (2026-12-19)
+
+Both asked of the live front (TLS, the tailnet name), measured rather than
+inherited:
+
+| Check | Result |
+| --- | --- |
+| `Alt-Svc: h3=":8443"` tried | real: `curl --http3-only` negotiates `HTTP/3 200` from Caddy; the advertisement is not decorative |
+| webui without credentials | 401 + `WWW-Authenticate: Basic realm="llama-swap"` - the browser popup's trigger |
+| webui with Basic through the front | 200 - re-taken; the AGENTS.md row still holds |
+| Basic + `Sec-Fetch-Site: cross-site` | **403** |
+| Basic + `Sec-Fetch-Site: same-site` | **403** - stricter than "cross-site only": a different port on this box is same-site, so open-webui's Basic toward the router would also be refused |
+| Basic + `none` / `same-origin` / no header | 200 - direct navigation passes |
+| Bearer + `Sec-Fetch-Site: cross-site` | 200 - the rule is Basic's, and the Bearer path a web app uses is untouched |
+| no credential + `cross-site` | 401 - the rule sits behind authentication, not in place of it |
+
+So the rule §15 left open is measured and it is real, keyed on Sec-Fetch-Site:
+Basic serves direct navigation and same-origin, refuses any embedding from
+another origin - same-site included - while Bearer is unaffected. What remains
+untested is only the browser UX layer above the rule (no browser on this box):
+whether a cross-site link click into `/llama-swap/ui/` survives the 401-popup
+resend that the table predicts will 403. A second tailnet node with its own
+trust store is still the check for the tailnet half, and still needs another
+device.
+
 ## 16. `:8080` answers only to a key now, and where that cost real measurement
 
 The reason is the same one as §15, but on the half caddy cannot reach: `LISTEN=:8080`
