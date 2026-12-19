@@ -1,6 +1,6 @@
-# HTTPS front for the box, published on the tailnet only. Three listeners: :8443
-# carries two apps told apart by the path they are served under, :8444 carries
-# open-webui at its root, and :8445 carries ComfyUI at its root:
+# HTTPS front for the box, published on the tailnet only. Four listeners: :8443
+# carries two apps told apart by the path they are served under, and :8444,
+# :8445 and :8446 each carry one app at its root:
 #
 #   https://<this node>.ts.net:8443/llama-swap/*  ->  http://127.0.0.1:8080/*
 #   https://<this node>.ts.net:8443/grafana/*     ->  http://127.0.0.1:3000/grafana/*
@@ -8,9 +8,11 @@
 #   https://<this node>.ts.net:8443/              ->  the index below
 #   https://<this node>.ts.net:8444/              ->  http://127.0.0.1:3001/ (open-webui)
 #   https://<this node>.ts.net:8445/              ->  http://127.0.0.1:8188/ (ComfyUI)
+#   https://<this node>.ts.net:8446/              ->  http://127.0.0.1:8190/ (gufo image studio)
 #
-# Why open-webui and ComfyUI each get a port of their own and not a prefix on
-# :8443: both are built to live at / and have no base-path setting of any kind.
+# Why open-webui, ComfyUI and gufo-image-studio each get a port of their own
+# and not a prefix on :8443: all three are built to live at / and have no
+# base-path setting of any kind.
 # Measured on open-webui's :main image - the SPA is mounted at / with /static and
 # /ws beside it, there is no APP_BASE_PATH-style env, and the built HTML references
 # /_app, /static and /api absolutely - so neither stripping nor keeping a prefix
@@ -19,8 +21,11 @@
 # relative), but that is not the part a prefix breaks: the frontend's runtime
 # calls to /api and its /ws websocket are made from the app's point of view of
 # /, and a prefix leaves them pointing somewhere this site does not serve them.
-# A listener of their own keeps each unmodified at the root it was built for;
-# the price is a port in the URL, which the index below states out loud.
+# The studio's fetches are relative and would probably survive a prefix, but
+# "probably" is not a reason to untangle :8443's two-way strip/keep story for a
+# third tenant. A listener of their own keeps each unmodified at the root it was
+# built for; the price is a port in the URL, which the index below states out
+# loud.
 #
 # The prefixes are handled differently on purpose, because the two apps are shaped
 # differently (measured, §15):
@@ -67,9 +72,10 @@
 #
 # What this does NOT do: it does not add authentication. Tailnet membership is the
 # access control; the TLS here is for clients that need https. Exposure behind the
-# listeners differs per app, and the difference is deliberate: open-webui and
-# ComfyUI are published on loopback only and neither carries authentication of
-# its own, so these listeners are their only door off the machine; llama-swap
+# listeners differs per app, and the difference is deliberate: open-webui,
+# ComfyUI and gufo-image-studio are published on loopback only and none carries
+# authentication of its own, so these listeners are their only door off the
+# machine; llama-swap
 # listens on loopback with a socat forwarder (llama-swap-lan.service) that keeps a
 # LAN address working, and behind the router's own apiKeys; grafana is still
 # published on 3000 and the LAN still reaches it over plain HTTP (its root paths
@@ -230,17 +236,17 @@
 
 	# --- root: which is which --------------------------------------------------
 	#
-	# Deliberately a page and not a redirect to one of them: all four are real
-	# endpoints now (two here, open-webui on :8444, ComfyUI on :8445), and a client
-	# that typed the host with no path is asking "what is here?". A redirect would
-	# answer that question with a guess.
+	# Deliberately a page and not a redirect to one of them: all five are real
+	# endpoints now (two here, open-webui on :8444, ComfyUI on :8445, gufo image
+	# studio on :8446), and a client that typed the host with no path is asking
+	# "what is here?". A redirect would answer that question with a guess.
 	handle {
 		# Single-quoted HTML attributes, not double: inside a Caddyfile quoted string
 		# the parser ends the token at a " it does not expect, and the failure is
 		# reported as "wrong argument count or unexpected line ending after
 		# '/llama-swap/v1'" - a quoting problem dressed as a path problem.
 		header Content-Type "text/html; charset=utf-8"
-		respond "<!doctype html><meta charset=utf-8><title>strix</title><h1>strix</h1><ul><li><a href='/llama-swap/ui/'>llama-swap</a> - router UI, API on /llama-swap/v1<li><a href='/grafana/'>grafana</a> - monitoring dashboards<li><a href='https://{$TS_FQDN}:8444/'>open-webui</a> - chat UI, on port 8444 (open-webui has no base-path support, so it cannot share this listener)<li><a href='https://{$TS_FQDN}:8445/'>comfyui</a> - image/video generation, on port 8445 (same story)</ul>" 200
+		respond "<!doctype html><meta charset=utf-8><title>strix</title><h1>strix</h1><ul><li><a href='/llama-swap/ui/'>llama-swap</a> - router UI, API on /llama-swap/v1<li><a href='/grafana/'>grafana</a> - monitoring dashboards<li><a href='https://{$TS_FQDN}:8444/'>open-webui</a> - chat UI, on port 8444 (open-webui has no base-path support, so it cannot share this listener)<li><a href='https://{$TS_FQDN}:8445/'>comfyui</a> - image/video generation, on port 8445 (same story)<li><a href='https://{$TS_FQDN}:8446/'>gufo image studio</a> - image gen/edit UI on the swap's image models, on port 8446 (same story)</ul>" 200
 	}
 
 	# Who asked for what, in the journal: `journalctl --user -u caddy`. Worth its
@@ -309,6 +315,40 @@
 			# Same reason as every other block here: ComfyUI drives its UI over a
 			# websocket on /ws and queues progress through it, and buffering would
 			# deliver a job's updates at the end instead of as they happen.
+			flush_interval -1
+		}
+	}
+
+	# Who asked for what, with the real client address - same finding as :8444:
+	# the app's own log carries the forwarder's address, not the tailnet peer.
+	log {
+		format console
+	}
+}
+
+{$TS_FQDN}:8446 {
+	# Gufo Image Studio at its root, on a port of its own for the reason in the
+	# header: the app is built for / and has no base-path setting. Everything
+	# listener-shaped is the same story as the sites above: bind keeps this to
+	# the tailscale address (a stale TS_BIND is a unit that will not start, not a
+	# server quietly open on the wrong interface), and the certificate is the same
+	# pair - a certificate is issued for a name, not a name-and-port.
+	bind {$TS_BIND}
+
+	tls {$HOME}/.config/caddy/certs/{$TS_FQDN}.crt \
+ {$HOME}/.config/caddy/certs/{$TS_FQDN}.key
+
+	# The container is published on 127.0.0.1:8190 only
+	# (gufo-image-studio/gufo-image-studio.container and run-gufo-image-studio.sh),
+	# so this front is the only way to reach the UI off the machine - and the
+	# studio has no authentication of its own, which is exactly why this listener
+	# answers only on the tailscale address.
+	handle {
+		reverse_proxy 127.0.0.1:8190 {
+			# Generations are long (a cold model's load plus denoise, the studio
+			# allows 900 s) and the gallery streams images; buffering a whole
+			# response before the browser sees it would only add latency to the
+			# one request shape this app is made of. Same flag as every block.
 			flush_interval -1
 		}
 	}
