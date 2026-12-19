@@ -300,13 +300,13 @@ so out loud when it refuses one (`24753 MiB free at 13:33`), with a guard that
 stops a reloaded `ls-*` container for the length of the probe rather than letting
 both land.
 
-## Serving the tailnet on 8443 and 8444
+## Serving the tailnet on 8443, 8444 and 8445
 
-Caddy (distro package, 2.11.4) fronts three apps for tailnet clients on two
+Caddy (distro package, 2.11.4) fronts four apps for tailnet clients on three
 listeners. `https://<node>.ts.net:8443` carries two of them, told apart by path:
 `/llama-swap/*` strips its prefix and goes to `127.0.0.1:8080`, `/grafana/*`
 keeps its prefix and goes to `127.0.0.1:3000`, `/v1/*` goes to `127.0.0.1:8080`
-with nothing to strip, and `/` answers an index of all three instead of
+with nothing to strip, and `/` answers an index of all four instead of
 redirecting to a guess. Strip versus keep is the apps' decision, not taste:
 llama-swap has no base-path setting, so the engine must see `/v1/…` whole, while
 grafana is configured with `GF_SERVER_SERVE_FROM_SUB_PATH=true` and checks the
@@ -417,6 +417,32 @@ answers the same two, `/llama-swap/health` is the 200 that needs no credential,
 and `/llama-swap/ui/` answered 200 to `curl -u x:<key>`.
 A tailnet client that stopped working when the key went on is missing a key, not a
 certificate - and see *Who may call the router* before assuming the front broke.
+
+The fourth app, ComfyUI, is on `https://<node>.ts.net:8445/` at its root for the
+same reason open-webui has :8444: it is built for `/`, has no base-path setting,
+and the frontend's `/api` calls and `/ws` websocket are made from the app's point
+of view of `/` (its first HTML is `./assets`-relative, which is not the part a
+prefix breaks). The deployment is the only one here that is not an engine under
+the swap's management: `run-comfyui.sh` (ad-hoc, foreground) and
+`comfyui/comfyui.container` + `comfyui/install.sh` (quadlet) both run the kyuz0
+gfx1151 toolbox image, publish 127.0.0.1:8188 only, and carry no authentication
+of their own — the :8445 front is the only door off the machine and tailnet
+membership is the gate. Memory: the swap's pool cannot see this container and
+the box has no swap, so a workflow beside a ~112 GiB-class LLM is an
+OOM-killer election, not a slowdown; the quadlet is therefore started, not
+enabled, and nothing image-shaped is resident by default. The model directories
+are the cockpit's defaults (`~/comfy-models` and friends), so a download here
+and a download from ai-toolbox-cockpit's ComfyUI backend are the same files.
+The llama-swap wiring is env plus a custom node: the container carries
+`OPENAI_API_BASE_URL`/`OPENAI_BASE_URL` at `host.containers.internal:8080/v1`
+and `OPENAI_API_KEY` from `~/.config/comfyui/env`, which `comfyui/install.sh`
+rewrites from the swap's one-line key file on every install (600, never in this
+tree) — ComfyUI core has no LLM client, so the node that actually calls is one
+installed through ComfyUI Manager. The image is the floating `:latest`, the
+`gufo_image` posture: a pull moves the engine version and nothing in this tree
+announces it. Verified on the live box: UI and `/system_stats` through the front
+(GPU named, websocket upgrades 101 over HTTP/1.1), and `/v1/models` from inside
+the container lists 40 ids with the key accepted.
 
 ## Who may call the router
 

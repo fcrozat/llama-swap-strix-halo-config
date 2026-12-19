@@ -20,6 +20,7 @@ them.
 | `run-llama-swap.sh` | what the systemd unit runs |
 | `llama-swap.service` | user unit, symlinked into `~/.config/systemd/user/` |
 | `run-gufo.sh`, `run-hipfire.sh`, `run-fastasfuck.sh`, `run-kyojin.sh`, `run-strix-llama.sh` | one per engine; each documents itself in its header |
+| `run-comfyui.sh`, `comfyui/` | ComfyUI (image/video generation): ad-hoc runner, plus quadlet + install for the resident shape; beside the swap, not under it |
 | `run-mem-sweep.sh` | measures what an entry costs and prints the capacity to write; dry run by default |
 | `AGENTS.md` | orientation for an agent working in this tree |
 | `TODO.md` | open items, the decisions that closed the earlier ones, and the measurements underneath both |
