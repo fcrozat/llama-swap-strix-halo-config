@@ -68,6 +68,12 @@
 #     must be the same request across entries), so this is how a row gets the
 #     one field a given engine needs to answer at all.
 #
+#   DRIVE_IMAGE=1 ./run-mem-sweep.sh --run gufo-krea2-turbo
+#     Drives /v1/images/generations (prompt "a red square", 1024x1024) instead
+#     of chat. The three text-to-image entries error a chat request before the
+#     image weights are exercised - their rows then price a near-empty load -
+#     so without this switch the sweep cannot price them at all.
+#
 # Usage:
 #   ./run-mem-sweep.sh                 # dry run: plan + guard, loads nothing
 #   ./run-mem-sweep.sh --run           # the window, over every ${run} entry
@@ -333,15 +339,29 @@ def answer_shape(body):
 def drive(entry, deadline):
     """Trigger the load plus one request. Returns how it was driven, or None."""
     extra = json.loads(os.environ.get("DRIVE_EXTRA_JSON", "{}"))
+    # DRIVE_IMAGE=1 drives the image verb's own route instead. The three
+    # text-to-image entries answer /v1/images/generations, and a chat request
+    # to them errors before the image weights are ever exercised - the row
+    # then prices a near-empty load, which is what the 2026-12-18 batch found
+    # on all three (~400 MiB peaks against 24000-36500 claims). 1024x1024 is
+    # the shape their claims were measured at: activations scale with pixels,
+    # and a smaller probe would under-claim.
+    image = bool(os.environ.get("DRIVE_IMAGE"))
+    if image:
+        route = "/v1/images/generations"
+        body = {"model": entry, "prompt": "a red square",
+                "size": "1024x1024", **extra}
+    else:
+        route = "/v1/chat/completions"
+        body = {"model": entry, "max_tokens": DECODE_TOKENS,
+                "messages": [{"role": "user", "content": "Reply with exactly: sweep"}],
+                **extra}
     while time.time() < deadline:
         try:
-            body = post("/v1/chat/completions", {
-                "model": entry, "max_tokens": DECODE_TOKENS,
-                "messages": [{"role": "user", "content": "Reply with exactly: sweep"}],
-                **extra})
+            resp = post(route, body)
             ANSWER.clear()
-            ANSWER.update(answer_shape(body))
-            return "chat"
+            ANSWER.update(answer_shape(resp))
+            return "image" if image else "chat"
         except urllib.error.HTTPError as e:
             body = ""
             try:
