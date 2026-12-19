@@ -1,0 +1,106 @@
+# comfyui.container — ComfyUI (image/video generation) beside the llama-swap on :8080.
+#
+#   comfyui/install.sh               # link + write the key env + reload + start
+#   comfyui/install.sh status        # unit state + UI + the swap route from inside
+#   comfyui/install.sh remove        # stop and unlink (data dirs are kept)
+#   journalctl --user -u comfyui -f
+#
+# Symlinked into ~/.config/containers/systemd by ./install.sh; this repo stays the
+# only copy to edit (same layout as ~/strix/openwebui). run-comfyui.sh at the tree
+# root is the same deployment in ad-hoc foreground form — the flags here and there
+# move together.
+#
+# MEMORY, read before enabling this at boot: ComfyUI is NOT under the swap's pool
+# arithmetic (routing.router.settings.capacity.pools.mem: 124000 cannot see this
+# container) and the box has no swap. A workflow beside a ~112 GiB-class LLM is an
+# OOM-killer election, not a slowdown. This unit is started, not enabled — see
+# [Install] below — precisely so nothing image-shaped is resident by default.
+
+[Unit]
+Description=ComfyUI (image/video generation toolbox, gfx1151)
+Documentation=https://github.com/kyuz0/amd-strix-halo-comfyui-toolboxes
+After=llama-swap.service
+# Ordering hint only, same reasoning as open-webui's: the swap comes up first so
+# the first LLM node call is not a connection refused. No Requires=/BindsTo=: a
+# capacity-ttl.yaml apply restarts the swap, and that must not take ComfyUI down;
+# ComfyUI is also useful with the swap down — it just generates without LLM help.
+
+[Container]
+Image=docker.io/kyuz0/amd-strix-halo-comfyui:latest
+ContainerName=comfyui
+
+# --- the llama-swap connection --------------------------------------------------
+# Same route open-webui and the monitoring exporters use: llama-swap is a host
+# process, pasta's gateway is the door, and podman writes host.containers.internal
+# into every container's /etc/hosts, so no AddHost= is needed. 127.0.0.1 would be
+# wrong — the container's loopback is its own.
+#
+# ComfyUI core has no LLM client: the wiring is a custom node installed through
+# ComfyUI Manager (any OpenAI-compatible chat/completions pack). These env names
+# are what the common packs and the openai SDK read; a node that asks per-node
+# gets the same URL pasted into its fields. The key is not here — it lives in
+# ~/.config/comfyui/env, written by ./install.sh from ~/.config/llama-swap/api-key,
+# because capacity-ttl.yaml sets apiKeys and a keyless node 401s on every call.
+Environment=OPENAI_API_BASE_URL=http://host.containers.internal:8080/v1
+Environment=OPENAI_BASE_URL=http://host.containers.internal:8080/v1
+EnvironmentFile=%h/.config/comfyui/env
+
+# --- what is exposed and where the data lives -----------------------------------
+# 8188 is ComfyUI's own default and nothing else on this box uses it (3000 grafana,
+# 3001 open-webui, 8080 the swap, 8443/8444/8445 the caddy front). Pinned to
+# loopback: ComfyUI has NO authentication of its own, so this port is for this
+# machine and distrobox (pasta forwards it); the door off the machine is caddy's
+# :8445 (caddy/Caddyfile), tailnet membership being the access control there.
+PublishPort=127.0.0.1:8188:8188
+
+# The four binds are the cockpit's defaults, so models downloaded through this
+# UI are the models the cockpit's ComfyUI backend serves and vice versa. ,z
+# (shared labels) on every one — a :Z here would pin the dirs to this container's
+# MCS categories and every later run would read EACCES, the trap run-hipfire.sh
+# documents. The user directory is this deployment's own, not the cockpit's.
+# Outputs ride on /workspace because HOME=/workspace and /opt/ComfyUI is not the
+# writable half of the image.
+Volume=%h/comfy-models:/opt/ComfyUI/models:z
+Volume=%h/comfy-inputs:/opt/ComfyUI/input:z
+Volume=%h/comfy-outputs:/workspace/comfy-outputs:z
+Volume=%h/.local/share/comfyui/user:/opt/ComfyUI/user:z
+
+# GPU: the DRI/KFD pair, no /dev/accel/accel0 (that is hipfire's NPU claim, npu: 1).
+# seccomp=unconfined is what every ROCm engine here carries and what kyuz0's own
+# toolbox docs call required for some GPU operations. keep-id runs the container
+# as this uid so the four binds are writable; the explicit main.py command, the
+# flag set and the path layout mirror ai-toolbox-cockpit's ComfyUI runner — the
+# known-good shape for this image. --disable-mmap is critical on gfx1151 (ROCm
+# maps >64 GB very slowly; this box has 128 GB), the rest is the unified-memory
+# posture: nothing cached, nothing smarter than needed, bf16 VAE so decoding does
+# not OOM.
+# Device=/dev/dri is not a quadlet key on this podman (the generator drops the
+# whole unit with "unsupported key 'Device'"), so the devices ride in PodmanArgs
+# with the rest of the run shape.
+PodmanArgs=--device /dev/dri --device /dev/kfd --group-add keep-groups --security-opt seccomp=unconfined --userns=keep-id
+Environment=HOME=/workspace
+RunInit=true
+
+# Exec= is the quadlet key for "command after the image" (Command=/Args= are not
+# keys here — the generator drops the unit on either, "unsupported key"). The
+# image's own CMD is a bare /bin/bash with no entrypoint, so the command is
+# spelled out whole, the shape ai-toolbox-cockpit's runner builds for this image.
+Exec=/opt/venv/bin/python /opt/ComfyUI/main.py --listen 0.0.0.0 --port 8188 --output-directory /workspace/comfy-outputs --input-directory /opt/ComfyUI/input --user-directory /opt/ComfyUI/user --disable-mmap --gpu-only --disable-smart-memory --cache-none --bf16-vae
+
+[Service]
+# Restart belongs here, not RestartPolicy= in [Container] — the quadlet generator
+# rejects the latter and drops the whole unit silently (the open-webui finding,
+# recorded again in strix-prometheus.container).
+Restart=on-failure
+RestartSec=5
+# ComfyUI's first start imports torch and probes the GPU; give it room before
+# systemd calls it a failed start.
+TimeoutStartSec=180
+
+# No [Install] section, on purpose: quadlet units cannot be `systemctl --user
+# enable`d anyway ("is transient or generated"), and an always-resident image
+# generator is the one thing this box's memory culture does not want sitting
+# against the swap pool — so this unit is started, not booted. To make it
+# boot-resident on purpose: add an [Install] section with
+# WantedBy=default.target here, re-run install.sh, and keep lingering on
+# (sudo loginctl enable-linger $USER).
