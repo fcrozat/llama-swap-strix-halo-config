@@ -264,9 +264,9 @@ now been measured on 0.43.0.
                                                                  the claim prices the warm set
     gufo-inkling            49500  40774  40687  36368  41000  stands - recomposed 48966 -> 49000
     gufo-27b                45000  44284  44162  39006  44500  stands
-    gufo-qwen-image-21      33000    479    383    289     -   not priceable this way (below)
-    gufo-krea2-turbo        36500    434    372    289     -   not priceable this way
-    gufo-flux3-klein        24000    433    328    289     -   not priceable this way
+    gufo-qwen-image-21      33000  33089  33037    289  33500  MOVES to 33500 - image-driven, below
+    gufo-krea2-turbo        36500  36235  36142    289  36500  stands - image-driven
+    gufo-flux3-klein        24000  24061  23984    289  24500  MOVES to 24500 - image-driven, below
     lfm3-1.7b                5500   5325   5257   4023   5500  stands
     lfm3-vl-2b               6500   6245   6157   4733   6500  stands
     lfm3-audio-asr           3500   3168   3105   2817   3500  stands
@@ -278,13 +278,15 @@ now been measured on 0.43.0.
     qwen3-tts-customvoice    6500   6245   6165   5877   6500  stands
     qwen3-tts-voicedesign    6500   6138   6075   5877   6500  stands
 
-One method gap the batch names rather than hides: the three image entries came
-back UNDROVE with ~400 MiB peaks. The sweep drives /v1/chat/completions, and
-on a diffusion model that request errors before the image weights are ever
-exercised - the rows price a near-empty load, so their claims (33000, 36500,
-24000) are untouched, not confirmed. Pricing them needs a driven image
-request per entry, which the sweep has no switch for; until then those three
-stand on whatever proved them when they landed.
+The method gap the batch named is closed the next morning: run-mem-sweep.sh
+gained DRIVE_IMAGE=1, which drives /v1/images/generations at 1024x1024 - the
+shape the claims were measured at, activations included - and a fourth window
+(2026-12-19, 0 voided) priced all three. qwen-image 33089 and flux3 24061
+clear their bounds, moving the claims to 33500 and 24500; krea2's 36235 stands
+under 36500, its standalone 36012 confirmed to 0.6%. dev reads 289 on all
+three - the on-demand weight upload the entries' own comments record - so the
+eng/host pair carries those rows. With this, every gufo claim is measured on
+0.43.0, image entries included.
 
 Then the same day, ds41 came off the hand-placed copy altogether. The entry had
 been loading DeepSeek-V4.1-Flash-1017 (GSQ-RCO-IQ1_M) from a tree that
