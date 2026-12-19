@@ -1,0 +1,86 @@
+# gufo-image-studio.container — Gufo Image Studio (image-generation UI) on
+# :8190, talking to gufo THROUGH the llama-swap on :8080.
+#
+#   gufo-image-studio/install.sh         # link + patch + write the key env + start
+#   gufo-image-studio/install.sh status  # unit + UI + the swap route through the studio
+#   gufo-image-studio/install.sh remove  # stop and unlink (checkout and outputs kept)
+#   journalctl --user -u gufo-image-studio -f
+#
+# Symlinked into ~/.config/containers/systemd by ./install.sh; this repo stays
+# the only copy to edit (same layout as comfyui/). run-gufo-image-studio.sh at
+# the tree root is the same deployment in ad-hoc foreground form — the wiring
+# in the two moves together. The studio checkout itself lives at
+# ~/strix/gufo-image-studio (a plain clone; nothing vendored) and carries one
+# local delta, backend-token-env-fallback.patch, applied here by install.sh.
+#
+# Why through the swap and not beside it: the studio is the only image UI here
+# whose generations go under the router's pool arithmetic — GUFO_IMAGE_URL is
+# the swap, the swap loads the requested image model (Qwen-Image-2.1-Turbo,
+# Krea-2-Turbo, FLUX.3-Image-Klein) and evicts under the same numbers as every
+# other request on the box. The studio container itself is CPU-only stdlib.
+
+[Unit]
+Description=Gufo Image Studio (image generation UI in front of the swap)
+Documentation=https://github.com/accemlcc/gufo-image-studio
+After=llama-swap.service
+# Ordering hint only, same reasoning as open-webui's and comfyui's: the swap
+# comes up first so the studio's first model-list fetch is not a connection
+# refused. No Requires=/BindsTo=: a capacity-ttl.yaml apply restarts the swap
+# and must not take the studio down; the studio also stays useful with the
+# swap down — it just has no models to offer.
+
+[Container]
+Image=docker.io/library/python:3.13-slim
+ContainerName=gufo-image-studio
+
+# --- the llama-swap wiring ------------------------------------------------------
+# Same route everything else on this box uses: pasta's gateway, podman writing
+# host.containers.internal into /etc/hosts. The swap ROOT, not /v1 — the studio
+# appends /v1/images/generations, /v1/images/edits, /v1/models and
+# /sdapi/v1/loras itself (measured in server.py). The GUFO_LLM_URL line is the
+# prompt enhancer, same root, same key.
+#
+# The tokens are not here: upstream's UI only sends a backend token for its
+# Unsloth mode, so install.sh's patch gives _backend_token and the enhancer an
+# env fallback (GUFO_BACKEND_TOKEN / GUFO_LLM_TOKEN), and the env file holds
+# the one swap key twice — systemd cannot rename a variable. EnvironmentFile
+# with no `-` prefix on purpose: a missing file is a failed unit, not a studio
+# quietly 401ing every generation.
+Environment=GUFO_IMAGE_URL=http://host.containers.internal:8080
+Environment=GUFO_LLM_URL=http://host.containers.internal:8080
+EnvironmentFile=%h/.config/gufo-image-studio/env
+
+# --- what is exposed and where the data lives -----------------------------------
+# 8190: 8787 is the studio's own default and is taken on this box; 8188 is
+# ComfyUI, 8445/8444 the other app fronts. Pinned to loopback: the studio has
+# no authentication of its own, so this port is for this machine and distrobox
+# (pasta forwards it); the door off the machine is caddy's :8446
+# (caddy/Caddyfile), tailnet membership being the access control there.
+PublishPort=127.0.0.1:8190:8190
+
+# The checkout (with the token patch) and, mounted OVER its outputs/ so a
+# re-clone keeps the gallery, the persistent outputs directory. ,z on both —
+# the shared-label posture run-hipfire.sh documents; a :Z here would pin the
+# dirs to this container's MCS categories and every later run would read EACCES.
+Volume=%h/strix/gufo-image-studio:/opt/studio:z
+Volume=%h/gufo-image-studio-outputs:/opt/studio/outputs:z
+
+# No devices, no GPU section: the studio is the proxy half; the gufo engine
+# doing the work is a llama-swap container and its memory is the pool's
+# business. Rootless default mapping (container root is this uid), so outputs
+# are written as this uid without a userns flag.
+Exec=python3 /opt/studio/server.py --host 0.0.0.0 --port 8190
+
+[Service]
+# Restart belongs here, not RestartPolicy= in [Container] — the quadlet
+# generator rejects the latter and drops the whole unit silently (the
+# open-webui finding, recorded again in comfyui.container).
+Restart=on-failure
+RestartSec=5
+# The studio is stdlib and up in about a second; 60 s is already generous.
+TimeoutStartSec=60
+
+# No [Install] section, on purpose — same posture as comfyui.container: this
+# unit is started, not booted. (The studio is light enough to sit resident if
+# you want that; the culture of this box says nothing extra is resident by
+# default.)

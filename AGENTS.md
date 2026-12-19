@@ -300,9 +300,9 @@ so out loud when it refuses one (`24753 MiB free at 13:33`), with a guard that
 stops a reloaded `ls-*` container for the length of the probe rather than letting
 both land.
 
-## Serving the tailnet on 8443, 8444 and 8445
+## Serving the tailnet on 8443, 8444, 8445 and 8446
 
-Caddy (distro package, 2.11.4) fronts four apps for tailnet clients on three
+Caddy (distro package, 2.11.4) fronts five apps for tailnet clients on four
 listeners. `https://<node>.ts.net:8443` carries two of them, told apart by path:
 `/llama-swap/*` strips its prefix and goes to `127.0.0.1:8080`, `/grafana/*`
 keeps its prefix and goes to `127.0.0.1:3000`, `/v1/*` goes to `127.0.0.1:8080`
@@ -443,6 +443,28 @@ installed through ComfyUI Manager. The image is the floating `:latest`, the
 announces it. Verified on the live box: UI and `/system_stats` through the front
 (GPU named, websocket upgrades 101 over HTTP/1.1), and `/v1/models` from inside
 the container lists 40 ids with the key accepted.
+
+The fifth app, Gufo Image Studio (accemlcc/gufo-image-studio — a Python-stdlib
+web UI: text-to-image, brush-masked inpainting, outpainting, LoRA controls),
+is on :8446 and is the only image UI here that talks to gufo THROUGH the
+router: `GUFO_IMAGE_URL`/`GUFO_LLM_URL` are the swap root, the studio appends
+`/v1/images/…` itself, and a generation loads Qwen-Image-2.1-Turbo (33500),
+Krea-2-Turbo or FLUX.3-Image-Klein under the same pool arithmetic as every
+other request — measured on the live box: qwen4 (74000) and the image model
+coexist at 107500 of the 124000 pool, nothing evicted, and a 1024x1024
+generation answered through studio → swap → gufo in 30.5 s cold. Two deltas
+from upstream, both kept as `gufo-image-studio/backend-token-env-fallback.patch`
+and applied idempotently by install.sh and run-gufo-image-studio.sh:
+upstream's UI sends a backend token only for its Unsloth mode, so
+`_backend_token` and the enhancer get an env fallback (`GUFO_BACKEND_TOKEN` /
+`GUFO_LLM_TOKEN`, one swap key under two names, in
+`~/.config/gufo-image-studio/env` written by install.sh). Known limits,
+measured: the swap does not forward `/sdapi/v1/loras` (404 keyed), so the
+studio's LoRA dropdown stays empty; generation and the enhancer are unaffected.
+The studio container itself is CPU-only stdlib; the checkout lives at
+`~/strix/gufo-image-studio` (a plain clone, nothing vendored), outputs persist
+at `~/gufo-image-studio-outputs` mounted over the checkout's `outputs/` so a
+re-clone keeps the gallery.
 
 ## Who may call the router
 

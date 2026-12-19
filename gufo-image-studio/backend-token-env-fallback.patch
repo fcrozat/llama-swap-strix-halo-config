@@ -1,0 +1,24 @@
+diff --git a/server.py b/server.py
+index 1f29ad2..e2e0d27 100755
+--- a/server.py
++++ b/server.py
+@@ -188,7 +188,8 @@ class StudioHandler(BaseHTTPRequestHandler):
+         return "unsloth" if raw == "unsloth" else "gufo"
+ 
+     def _backend_token(self) -> str:
+-        return (self.headers.get("X-Backend-Token") or "").strip()
++        return (self.headers.get("X-Backend-Token")
++                or os.environ.get("GUFO_BACKEND_TOKEN", "")).strip()
+ 
+     def _target_url(self) -> str:
+         header_url = self.headers.get("X-Gufo-Url")
+@@ -871,7 +872,8 @@ class StudioHandler(BaseHTTPRequestHandler):
+         base = self._llm_url()
+         url = base + path
+         headers = {"Accept": "application/json"}
+-        tok = (self.headers.get("X-Llm-Token") or "").strip()
++        tok = (self.headers.get("X-Llm-Token")
++               or os.environ.get("GUFO_LLM_TOKEN", "")).strip()
+         if tok:
+             headers["Authorization"] = f"Bearer {tok}"
+         body = None
