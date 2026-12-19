@@ -10,8 +10,9 @@
 # the only copy to edit (same layout as comfyui/). run-gufo-image-studio.sh at
 # the tree root is the same deployment in ad-hoc foreground form — the wiring
 # in the two moves together. The studio checkout itself lives at
-# ~/strix/gufo-image-studio (a plain clone; nothing vendored) and carries one
-# local delta, backend-token-env-fallback.patch, applied here by install.sh.
+# ~/strix/gufo-image-studio (a plain clone; nothing vendored) and carries two
+# local deltas, backend-token-env-fallback.patch and image-model-filter.patch,
+# applied here by install.sh.
 #
 # Why through the swap and not beside it: the studio is the only image UI here
 # whose generations go under the router's pool arithmetic — GUFO_IMAGE_URL is
@@ -48,6 +49,13 @@ ContainerName=gufo-image-studio
 # quietly 401ing every generation.
 Environment=GUFO_IMAGE_URL=http://host.containers.internal:8080
 Environment=GUFO_LLM_URL=http://host.containers.internal:8080
+# The image ids this deployment offers, narrowed server-side by
+# image-model-filter.patch: the swap's /v1/models lists every configured id
+# in config order and the first is DeepSeek V4.1 Flash — a ~123 GiB chat
+# model whose load evicts the resident one and fails on the route anyway.
+# These are capacity-ttl.yaml's serve image aliases; adding an image model
+# to the swap means appending it here and in run-gufo-image-studio.sh.
+Environment=GUFO_IMAGE_MODELS=Qwen-Image-2.1-Turbo,Krea-2-Turbo,FLUX.3-Image-Klein
 EnvironmentFile=%h/.config/gufo-image-studio/env
 
 # --- what is exposed and where the data lives -----------------------------------

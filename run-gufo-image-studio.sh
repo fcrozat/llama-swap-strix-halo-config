@@ -33,6 +33,16 @@
 # The key itself is read at run time from ~/.config/llama-swap/api-key and
 # never enters this tree.
 #
+# The model list is filtered too, for the same kind of reason: the router's
+# /v1/models lists every configured id in config order, the first is DeepSeek
+# V4.1 Flash — a ~123 GiB chat model whose load evicts whatever is resident
+# and then fails on the route anyway (AGENTS.md's data[0] trap, in a UI).
+# GUFO_IMAGE_MODELS names the swap's image ids (capacity-ttl.yaml's serve
+# image aliases), and image-model-filter.patch narrows /api/models to them
+# server-side, drops the "Auto" option and defaults the dropdown to the
+# first. Adding an image model to the swap means appending its id here and
+# in the quadlet's Environment line — the two copies move together.
+#
 # The same env carries the prompt enhancer: GUFO_LLM_URL at the swap root, so
 # the Enhance button lists the swap's ids and expands prompts through whatever
 # chat model the swap has (or loads). The enhancer's model field is the swap's
@@ -55,10 +65,10 @@
 # the swap's to price — see "Memory: measured, not guessed".
 #
 # The checkout lives outside this tree (~/strix/gufo-image-studio, a plain
-# git clone — nothing here is vendored); the patch is the only local delta and
-# it is kept above so a re-clone is one install.sh away. Outputs persist in
-# ~/gufo-image-studio-outputs, mounted over the checkout's outputs/ so a
-# re-clone keeps the gallery.
+# git clone — nothing here is vendored); the two patches are the only local
+# deltas and they are kept above, so a re-clone is one install.sh away.
+# Outputs persist in ~/gufo-image-studio-outputs, mounted over the checkout's
+# outputs/ so a re-clone keeps the gallery.
 set -euo pipefail
 
 IMAGE=${IMAGE:-docker.io/library/python:3.13-slim}
@@ -77,18 +87,21 @@ STUDIO_OUTPUTS=${STUDIO_OUTPUTS:-$HOME/gufo-image-studio-outputs}
 }
 mkdir -p "$STUDIO_OUTPUTS"
 
-# The token patch, applied idempotently: marker present = done; a hunk that no
-# longer applies means upstream moved those lines — loud, not silent. The quadlet
-# install does the same; the two copies move together.
+# The local deltas, applied idempotently: marker present in server.py = done;
+# a hunk that no longer applies means upstream moved those lines — loud, not
+# silent. The quadlet install does the same; the copies move together.
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-if ! grep -q GUFO_BACKEND_TOKEN "$STUDIO_DIR/server.py"; then
-  git -C "$STUDIO_DIR" apply "$SRC/gufo-image-studio/backend-token-env-fallback.patch" || {
-    echo "the token patch no longer applies to $STUDIO_DIR/server.py — upstream moved it;" >&2
-    echo "rebuild the patch (two env-fallback hunks) before running" >&2
+apply_patch() { # $1 patch file, $2 marker that says "already applied"
+  grep -q "$2" "$STUDIO_DIR/server.py" && return 0
+  git -C "$STUDIO_DIR" apply "$1" || {
+    echo "$(basename "$1") no longer applies to $STUDIO_DIR/server.py — upstream moved it;" >&2
+    echo "rebuild the patch before running" >&2
     exit 1
   }
-  echo "applied backend-token-env-fallback.patch to $STUDIO_DIR"
-fi
+  echo "applied $(basename "$1") to $STUDIO_DIR"
+}
+apply_patch "$SRC/gufo-image-studio/backend-token-env-fallback.patch" GUFO_BACKEND_TOKEN
+apply_patch "$SRC/gufo-image-studio/image-model-filter.patch" GUFO_IMAGE_MODELS
 
 # The swap's key, refused missing rather than started keyless: every /v1/* call
 # through the swap 401s without one, and a silent start would send someone to
@@ -97,6 +110,9 @@ KEY_FILE=${KEY_FILE:-$HOME/.config/llama-swap/api-key}
 [[ -s $KEY_FILE ]] || { echo "missing llama-swap key: $KEY_FILE (one line; see apiKeys in capacity-ttl.yaml)" >&2; exit 1; }
 SWAP_KEY=$(tr -d '\r\n' < "$KEY_FILE")
 SWAP_URL=${SWAP_URL:-http://host.containers.internal:8080}
+# The swap's image ids, for the filter patch. Append here AND in the quadlet's
+# Environment line when capacity-ttl.yaml gains an image model.
+GUFO_IMAGE_MODELS=${GUFO_IMAGE_MODELS:-Qwen-Image-2.1-Turbo,Krea-2-Turbo,FLUX.3-Image-Klein}
 
 # No devices, no GPU: the studio is the proxy half. The gufo engine that does
 # the work is a llama-swap container, and its memory is the pool's business.
@@ -108,6 +124,7 @@ exec podman run \
   --env GUFO_LLM_URL="$SWAP_URL" \
   --env GUFO_BACKEND_TOKEN="$SWAP_KEY" \
   --env GUFO_LLM_TOKEN="$SWAP_KEY" \
+  --env GUFO_IMAGE_MODELS="$GUFO_IMAGE_MODELS" \
   --publish "$PUB:$PORT:$PORT" \
   "$IMAGE" \
   python3 /opt/studio/server.py --host 0.0.0.0 --port "$PORT"

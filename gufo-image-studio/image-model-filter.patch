@@ -1,0 +1,85 @@
+diff --git a/index.html b/index.html
+index 62df4e1..985f192 100644
+--- a/index.html
++++ b/index.html
+@@ -3605,7 +3605,9 @@
+         sel.appendChild(opt);
+       }
+       if (models.includes(prev)) sel.value = prev;
++      else if (data.filtered && models.length) sel.value = models[0];
+       else if (models.length === 1) sel.value = models[0];
++      if (data.filtered) { const a = sel.querySelector('option[value=""]'); if (a) a.remove(); }
+ 
+       const us = data.unsloth_status;
+       if (us && !us.loaded) {
+diff --git a/server.py b/server.py
+index 1f29ad2..6b35a12 100755
+--- a/server.py
++++ b/server.py
+@@ -38,6 +38,14 @@ DEFAULT_LLM_URL = os.environ.get("GUFO_LLM_URL", "http://127.0.0.1:8101")
+ DEFAULT_VIDEO_URL = os.environ.get("GUFO_VIDEO_URL", "http://127.0.0.1:8099")
+ PROXY_TIMEOUT_S = int(os.environ.get("GUFO_IMAGE_TIMEOUT", "900"))
+ LLM_TIMEOUT_S = int(os.environ.get("GUFO_LLM_TIMEOUT", "60"))
++# Comma-separated ids this deployment should offer for generation (e.g. the
++# image models behind a llama-swap). Empty = upstream behaviour: offer every
++# id the backend lists. Set by the deployment (run script / quadlet), not
++# baked in, so the same checkout serves a filtered swap and an unfiltered
++# direct gufo server.
++IMAGE_MODELS_FILTER = tuple(
++    s.strip() for s in os.environ.get("GUFO_IMAGE_MODELS", "").split(",") if s.strip()
++)
+ MAX_BODY_BYTES = 48 * 1024 * 1024  # 48 MiB
+ SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+ THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+@@ -893,6 +901,42 @@ class StudioHandler(BaseHTTPRequestHandler):
+             except json.JSONDecodeError:
+                 return exc.code, raw
+ 
++    def _handle_filtered_models(self) -> None:
++        """Upstream /v1/models, narrowed to GUFO_IMAGE_MODELS when set.
++
++        The swap lists every configured id, image and chat alike, and the
++        first one is not necessarily a model that can answer a generation —
++        on a box where the first id is a ~123 GiB chat model, generating
++        against it is a load that evicts the wrong thing and then fails on
++        the route. Filtering server-side keeps the dropdown, the default
++        selection and the status chip on ids that can actually answer.
++        """
++        try:
++            base = self._target_url()
++        except ValueError as exc:
++            self._send_json(HTTPStatus.BAD_REQUEST, {"error": {"message": str(exc)}})
++            return
++        try:
++            status, raw, _ = self._upstream_request(
++                "GET", base, "/v1/models", token=self._backend_token())
++        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError) as exc:
++            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": f"backend unreachable: {exc}"}})
++            return
++        if status >= 400:
++            self._send_json(status, {"error": {"message": raw[:300].decode("utf-8", "replace")}})
++            return
++        try:
++            data = json.loads(raw)
++        except (json.JSONDecodeError, UnicodeDecodeError):
++            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": {"message": "backend sent no JSON model list"}})
++            return
++        if not isinstance(data, dict):
++            data = {"data": []}
++        allowed = set(IMAGE_MODELS_FILTER)
++        data["data"] = [m for m in data.get("data", []) if isinstance(m, dict) and m.get("id") in allowed]
++        data["filtered"] = True
++        self._send_json(HTTPStatus.OK, data)
++
+     def _handle_llm_models(self) -> None:
+         try:
+             status, data = self._llm_request("GET", "/v1/models", timeout=10)
+@@ -1117,6 +1161,8 @@ class StudioHandler(BaseHTTPRequestHandler):
+         if path == "/api/models":
+             if self._backend_type() == "unsloth":
+                 self._handle_unsloth_models()
++            elif IMAGE_MODELS_FILTER:
++                self._handle_filtered_models()
+             else:
+                 self._proxy("GET", "/v1/models")
+             return
