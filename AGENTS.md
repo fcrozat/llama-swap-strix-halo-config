@@ -597,7 +597,13 @@ Traps around gufo:
   the warning across two days while the five LFM3 entries stayed served and
   unable to load, and `ext update` on the same git pin put them back with no
   edit to the config - the pin declares `api_version: ">= 0.3.65"`, no upper
-  bound, so the declaration never objected while the compiled module did. Note
+  bound, so the declaration never objected while the compiled module did.
+  0.44.0 (2026-12-20, extension API 0.3.122) was the fifth pull to leave the
+  store stale, and the first recorded with all three modules at once -
+  `lfm3` 0.8.0, `krea2` 0.1.1 and `flux_klein` 0.1.0, three skip lines in one
+  container's start log. `ext update` rebuilt all three to `ready` with no
+  edit to the config; the `lfm3` pin stayed at 0.8.0 with 0.8.1 offered, a git
+  pin being rebuilt and never moved. Note
   what let it run unseen: `gufo_image` is the floating `:latest` where
   `hipfire_image` and `faf_image` pin a tag, so the engine version here moves
   with a pull and not with an edit, and nothing in this tree announces it.
