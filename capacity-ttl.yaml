@@ -694,6 +694,61 @@ models:
     evict_cost: 50
     concurrencyLimit: 4
 
+  # NemoChonk Nano 95B-A7B - the Mistral 5 ecosystem open-weight model (the
+  # GGUF's own license key is mistral-5-ecosystem-open-weight-license) - runs
+  # on gufo's built-in nemochonk_nano extension since 0.44.0, so no module sits
+  # in the store and the post-pull `ext update` rule does not apply to it.
+  # Weights: unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF's UD-Q4_K_XL split
+  # pair with its MTP Q8_0 sidecar and BF16 vision projector, installed by
+  # `gufo model install nemochonk-nano-95b-a7b-q4` (60.29 GB, 2026-12-20);
+  # the docs say pass the first split file to --model and gufo finds the rest.
+  # The shape is flash-next's: the family tail, speculative mtp, mmproj. The
+  # served name is the install id, not the GGUF's general.name - a standalone
+  # load's /v1/models reported nemochonk-nano-95b-a7b-q4, so that is what
+  # useModelName carries, with the friendly names as aliases.
+  # Measured, not guessed, on 0.44.0 in one synchronous window: qwen4 stopped,
+  # MemAvailable settled at 93077 (the ~28 GiB below the 120908 the same
+  # procedure measured an hour earlier was a holder this window did not
+  # identify; the delta is still the load's own), solo cold load on a private
+  # cache dir - the shared /var/cache/gufo's LOCK is owned by one process, the
+  # reason gufo_cache_27b exists. Host trough delta 70658, the engine's own
+  # 93110 -> 22965 agreeing, gpu_device_used_mib at load_completed 100155.
+  # Two instruments 30 GiB apart is the gufo pattern AGENTS.md refuses to
+  # settle; the claim takes the larger and rounds up to 100500. At 100500 of
+  # the 124000 pool it coexists with no claim but the small ones. The first
+  # prompt did not grow the resident set past the cold delta (~70.4 GiB
+  # host-side), but the RAM cache's 32 GiB default is not filled into yet -
+  # flash-next's row says a cold-only claim under-prices the warm one.
+  gufo-mistral5:
+    name: NemoChonk Nano 95B-A7B (gufo, Mistral 5 ecosystem)
+    useModelName: nemochonk-nano-95b-a7b-q4
+    aliases:
+      - NemoChonk-Nano-95B-A7B-Preview
+      - Mistral 5
+    # yamllint disable rule:line-length
+    cmd: |
+      ${gufo_run}
+      --model /models/nemochonk-nano-95b-a7b-q4/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf --speculative mtp --mtp-model /models/nemochonk-nano-95b-a7b-q4/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --mmproj /models/nemochonk-nano-95b-a7b-q4/mmproj-BF16.gguf
+    # yamllint enable rule:line-length
+    cmdStop: podman stop ls-gufo-mistral5
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    # in/out is the chat default shape plus images: the mmproj is in cmd and
+    # the docs describe image_url parts; the image claim is proved by a real
+    # request in the smoke test, not by the flag. tools stays unset - no tool
+    # call is proven here, and a claimed capability is a client sending
+    # requests that fail.
+    capabilities:
+      in: [text, image]
+      out: [text]
+    capacities: {mem: 100500}
+    # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
+    # 20 = the live tail's tier: asked for, no request history yet. The
+    # demand re-rank (qwen4 60, flash-next 50, inkling + faf 40, ds41 30) has
+    # no row for a model with no counts; re-price once the activity log has.
+    evict_cost: 20
+    concurrencyLimit: 4
+
   # Inkling 2 Mini needs no module since gufo 0.37.0 (684b716, extension API
   # 0.3.47): `gufo --version` lists inkling2 0.1.0 under Built extensions, and
   # `gufo model list` offers `inkling-2-mini  inkling2  18.8 GB` from that
