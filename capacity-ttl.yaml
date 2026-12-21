@@ -706,19 +706,23 @@ models:
   # served name is the install id, not the GGUF's general.name - a standalone
   # load's /v1/models reported nemochonk-nano-95b-a7b-q4, so that is what
   # useModelName carries, with the friendly names as aliases.
-  # Measured, not guessed, on 0.44.0 in one synchronous window: qwen4 stopped,
-  # MemAvailable settled at 93077 (the ~28 GiB below the 120908 the same
-  # procedure measured an hour earlier was a holder this window did not
-  # identify; the delta is still the load's own), solo cold load on a private
-  # cache dir - the shared /var/cache/gufo's LOCK is owned by one process, the
-  # reason gufo_cache_27b exists. Host trough delta 70658, the engine's own
-  # 93110 -> 22965 agreeing, gpu_device_used_mib at load_completed 100155.
-  # Two instruments 30 GiB apart is the gufo pattern AGENTS.md refuses to
-  # settle; the claim takes the larger and rounds up to 100500. At 100500 of
-  # the 124000 pool it coexists with no claim but the small ones. The first
-  # prompt did not grow the resident set past the cold delta (~70.4 GiB
-  # host-side), but the RAM cache's 32 GiB default is not filled into yet -
-  # flash-next's row says a cold-only claim under-prices the warm one.
+  # Measured, not guessed, on 0.44.0 - two synchronous windows on 2026-12-21,
+  # each with the pool verified empty and settled, the loopback pin proved, and
+  # no capacity line inside the window. Cold (run-mem-sweep.sh, one probe):
+  # host trough delta 68604, the engine's own load lines agreeing at 68432,
+  # gpu_device_used_mib 70035. Warm, the same window extended with 60 unique
+  # ~10.4k-token prompts (623k prompt tokens): growth ran +7.6 GiB over cold
+  # by prompt 27 and then went dead flat - 33 further prompts added 26 MiB -
+  # because the component cache settles at a ~10.5 GB ledger, publishing each
+  # prompt and retention-evicting the old ones, so the auto cache-ram's 32 GiB
+  # cap is never approached. Warm resident 76201 host / 76076 engine, agreeing
+  # to 125 MiB; the claim takes the plateau and rounds up to 76500. The 100500
+  # first carried came from a window whose device reading (100155) sat 30 GiB
+  # from every instrument since, on a pool its own note called noisy (an
+  # unidentified 28 GiB holder); today's windows agree inside noise. At 76500
+  # of the 124000 pool the small entries still fit beside it and qwen4's 74000
+  # still does not (150500). Unmeasured, as for every entry here: four
+  # concurrent sessions at full context (TODO.md §1's resident-set list, 2).
   gufo-mistral5:
     name: NemoChonk Nano 95B-A7B (gufo, Mistral 5 ecosystem)
     useModelName: nemochonk-nano-95b-a7b-q4
@@ -741,7 +745,7 @@ models:
     capabilities:
       in: [text, image]
       out: [text]
-    capacities: {mem: 100500}
+    capacities: {mem: 76500}
     # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
     # 20 = the live tail's tier: asked for, no request history yet. The
     # demand re-rank (qwen4 60, flash-next 50, inkling + faf 40, ds41 30) has
