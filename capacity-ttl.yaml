@@ -716,13 +716,18 @@ models:
   # because the component cache settles at a ~10.5 GB ledger, publishing each
   # prompt and retention-evicting the old ones, so the auto cache-ram's 32 GiB
   # cap is never approached. Warm resident 76201 host / 76076 engine, agreeing
-  # to 125 MiB; the claim takes the plateau and rounds up to 76500. The 100500
-  # first carried came from a window whose device reading (100155) sat 30 GiB
-  # from every instrument since, on a pool its own note called noisy (an
-  # unidentified 28 GiB holder); today's windows agree inside noise. At 76500
-  # of the 124000 pool the small entries still fit beside it and qwen4's 74000
-  # still does not (150500). Unmeasured, as for every entry here: four
-  # concurrent sessions at full context (TODO.md §1's resident-set list, 2).
+  # to 125 MiB. A third window then filled all four session slots the entry is
+  # configured for - four concurrent ~120k-token prompts, 478,841 prompt tokens:
+  # peak 83383 host / 84550 engine, settling back to 74565 once the streams end
+  # (the session KV is released, the cache ledger stays). That is the entry's
+  # own worst case, and the plateau under-prices it. The session KV is the
+  # 7182 MiB between the peak and the warm plateau; at the full 131072 context
+  # it prices ~7865, so the worst case is the engine's 84550 plus ~680, rounded
+  # up to 85500. The 100500 first carried came
+  # from a window whose device reading (100155) sat 30 GiB from every instrument
+  # since, on a pool its own note called noisy (an unidentified 28 GiB holder);
+  # today's windows agree inside noise. At 85500 of the 124000 pool the small
+  # entries still fit beside it and qwen4's 74000 still does not (159500).
   gufo-mistral5:
     name: NemoChonk Nano 95B-A7B (gufo, Mistral 5 ecosystem)
     useModelName: nemochonk-nano-95b-a7b-q4
@@ -745,7 +750,7 @@ models:
     capabilities:
       in: [text, image]
       out: [text]
-    capacities: {mem: 76500}
+    capacities: {mem: 85500}
     # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
     # 55, re-priced 2026-12-21 off the activity log's first real counts for it:
     # the 2026-12-18 demand re-rank (TODO.md §13: qwen4 60, flash-next 50,
