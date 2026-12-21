@@ -2101,6 +2101,13 @@ who actually asks; it prices no claim and touches no other field. The change is
 inert until the next announced restart (WATCH_CONFIG=false), so it is committed
 but not live.
 
+**2026-12-21: mistral5 re-priced 20 -> 55.** Its first real counts arrived in
+the day and a half since it went live (Dec 20-21): 6515 requests, 474.8M input
+tokens - second on the box to qwen4's 13478 and more than twice flash-next's
+3289. The re-rank above left it at the tail's 20 for want of history; 55 now
+sits it between qwen4's 60 and flash-next's 50. Same scheme, one insertion:
+60 / 55 / 50 / 40 / 30 / 20 / 5.
+
 ### Still open on this entry
 
 * Throughput at more than one stream - **answered 2026-12-18**, the note above:
