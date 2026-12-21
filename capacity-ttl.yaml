@@ -747,10 +747,13 @@ models:
       out: [text]
     capacities: {mem: 76500}
     # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
-    # 20 = the live tail's tier: asked for, no request history yet. The
-    # demand re-rank (qwen4 60, flash-next 50, inkling + faf 40, ds41 30) has
-    # no row for a model with no counts; re-price once the activity log has.
-    evict_cost: 20
+    # 55, re-priced 2026-12-21 off the activity log's first real counts for it:
+    # the 2026-12-18 demand re-rank (TODO.md §13: qwen4 60, flash-next 50,
+    # inkling + faf 40, ds41 30, tail 20, never-asked 5) left it at the tail's
+    # 20 for want of history; in its first day and a half live (Dec 20-21) it
+    # took 6515 requests and 474.8M input tokens - second on the box to qwen4's
+    # 13478, more than twice flash-next's 3289 - so 55 slots it between them.
+    evict_cost: 55
     concurrencyLimit: 4
 
   # Inkling 2 Mini needs no module since gufo 0.37.0 (684b716, extension API
