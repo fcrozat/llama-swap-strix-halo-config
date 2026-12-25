@@ -207,6 +207,22 @@ macros:
   gufo_27b_run: >-
     ${gufo_pod_27b} ${gufo_image} ${gufo_serve_llm} ${gufo_sessions}
     ${gufo_serve_tail}
+  # hrx-loom: the Ciru MASTERCLASS release is a Loom-format package
+  # (safetensors + .loom IR, weights.loom) served by loom-serve, the AMD
+  # HRX/Loom Python stack - not a GGUF for gufo, and not the gufo loom
+  # extension module that segfaulted and left (a different stack that happens
+  # to share a name). The image is built once by loom/install.sh from
+  # loom/Containerfile: BCI 16.0 (SLES 16, glibc 2.40), because the bci/python
+  # images are SLES 15 SP7 (glibc 2.38) and pip refuses the release's
+  # manylinux_2_39 wheel on them. The wheel is copied from the model store's
+  # engine/ directory and checked against its SHA256SUMS - never vendored here.
+  loom_image: localhost/hrx-loom:ciru.5
+  loom_pod: >-
+    podman run --pull=newer --rm --replace --name ls-${MODEL_ID} --device
+    /dev/dri --device /dev/kfd --group-add keep-groups --ulimit memlock=-1
+    --userns keep-id:uid=1000,gid=1000 --volume
+    ${dir}/mistral-5-nano-masterclass:/models:ro --publish
+    127.0.0.1:${PORT}:8080
   # The LFM3-family providers serve through different subcommands than the
   # text set, so one macro per shape rather than one reused: the pod, image
   # and binding are the family's, the serve verb and its flags are not. Serve
@@ -760,6 +776,57 @@ models:
     # 13478, more than twice flash-next's 3289 - so 55 slots it between them.
     evict_cost: 55
     concurrencyLimit: 4
+
+  # Mistral 5 Nano 95B-A7B · Ciru MASTERCLASS - ciruai's Loom-format release
+  # of mistralai/NemoChonk-Nano-95B-A7B-Preview (53.72 GiB: lossless MXFP4
+  # routed experts + Hessian-GPTQ dense trunk + BF16 Pixtral vision), served
+  # by hrx-loom 0.3.0+ciru.5's loom-serve. The fourth engine on this box after
+  # gufo, hipfire and fastasfuck. Weights: hf download
+  # ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS into
+  # ${dir}/mistral-5-nano-masterclass (assets/ excluded); image: loom/install.sh.
+  # The served name is the card's own id, which /v1/models reports.
+  # Measured 2026-12-25, one synchronous window, the host as the only honest
+  # instrument: qwen4 resident in the background and loom loaded by hand on
+  # :8191 outside the swap, so no eviction churn entered the delta and no
+  # capacity line landed inside the window. Cold first-answer delta 54469 -
+  # the package is 53.72 GiB, so the weights land whole - warm after 10 unique
+  # prompts 63914, and a single 180k-token prompt 70945 with 3811 MiB still
+  # free beside the resident qwen4. That peak is a floor, not a bill: the
+  # engine sizes itself to its own budget - --memory_bytes=104000000000 is
+  # 99284 MiB and the ciru.5 build's wait-or-shed admission keeps it there -
+  # so the claim prices the budget shape, rounded up: 100500. At that claim
+  # only the small tail fits beside it; qwen4 (74000) and gufo-mistral5
+  # (85500) do not, which is the honest cost of the 1M-context C8 preset.
+  # Capabilities proved by asking, not by fields: a real 64px red PNG came
+  # back "Red" (in: image), and a real tools request answered
+  # finish_reason=tool_calls with valid JSON arguments (tools: true) - the
+  # card's Mistral v15 tool runtime, checked here the way every claim is.
+  # /ready and /health both answer 200; checkEndpoint takes /ready like the
+  # gufo entries, not fastasfuck's /health exception.
+  loom-mistral5-ciru:
+    name: Mistral 5 Nano Ciru MASTERCLASS (hrx-loom, Loom VLM)
+    useModelName: Mistral-5-Nano-Ciru-MASTERCLASS
+    aliases:
+      - Mistral-5-Nano-Ciru-MASTERCLASS
+      - Ciru-MASTERCLASS
+      - NemoChonk-Nano-95B-A7B-Ciru-MASTERCLASS
+    # yamllint disable rule:line-length
+    cmd: |
+      ${loom_pod} ${loom_image} --model=/models/model.json --preset=masterclass-dsa-mtp2-1m-c8 '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=elastic --memory_bytes=104000000000 --listen=0.0.0.0:8080
+    # yamllint enable rule:line-length
+    cmdStop: podman stop ls-loom-mistral5-ciru
+    checkEndpoint: /ready
+    proxy: http://localhost:${PORT}
+    capabilities:
+      in: [text, image]
+      out: [text]
+      tools: true
+    capacities: {mem: 100500}
+    # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
+    # 20, the tail's rate for want of history - the same starting price
+    # gufo-mistral5 carried before its first day of demand re-priced it.
+    evict_cost: 20
+    concurrencyLimit: 8
 
   # Inkling 2 Mini needs no module since gufo 0.37.0 (684b716, extension API
   # 0.3.47): `gufo --version` lists inkling2 0.1.0 under Built extensions, and

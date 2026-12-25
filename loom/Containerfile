@@ -1,0 +1,27 @@
+# hrx-loom ciru.5 engine for ciruai/Mistral-5-Nano-95B-A7B-Ciru-MASTERCLASS.
+#
+# Base: BCI 16.0 (SLES 16.0, glibc 2.40). The ciru.5 wheel is a
+# manylinux_2_39_x86_64 build, so the base must carry glibc >= 2.39: the
+# bci/python images are SLES 15 SP7 (glibc 2.38) and pip refuses the wheel on
+# them, which is why this starts from bci-base and installs python313 itself.
+#
+# The wheel is not in this tree: install.sh copies it out of the model store
+# (engine/ next to the weights, verified against its SHA256SUMS) into a
+# throwaway build context, so the store stays the only copy and a re-run after
+# a store refresh rebuilds from the new bytes.
+
+FROM registry.suse.com/bci/bci-base:16.0
+
+RUN zypper -n in --no-recommends python313 python313-pip \
+    && zypper clean -a
+
+# PyPI's hrx-loom 0.3.0 first (its dependencies), then the Ciru wheel over it
+# with --no-deps, exactly the order the release's engine/README.md gives.
+# pip refuses a renamed wheel, so the canonical filename travels as-is.
+COPY hrx_loom-0.3.0+ciru.5-py3-none-manylinux_2_39_x86_64.whl /tmp/
+RUN python3.13 -m pip install --no-cache-dir 'hrx-loom[hf]==0.3.0' \
+    && python3.13 -m pip install --no-cache-dir --force-reinstall --no-deps \
+        /tmp/hrx_loom-0.3.0+ciru.5-py3-none-manylinux_2_39_x86_64.whl \
+    && rm -f /tmp/hrx_loom-*.whl
+
+ENTRYPOINT ["loom-serve"]
