@@ -723,7 +723,7 @@ models:
   # own worst case, and the plateau under-prices it. The session KV is the
   # 7182 MiB between the peak and the warm plateau; at the full 131072 context
   # it prices ~7865, so the worst case is the engine's 84550 plus ~680, rounded
-  # up to 85500. The 100500 first carried came
+  # up to 85500 at 131072. The 100500 first carried came
   # from a window whose device reading (100155) sat 30 GiB from every instrument
   # since, on a pool its own note called noisy (an unidentified 28 GiB holder);
   # today's windows agree inside noise. At 85500 of the 124000 pool the small
@@ -734,10 +734,18 @@ models:
     aliases:
       - NemoChonk-Nano-95B-A7B-Preview
       - Mistral 5
+    # 2026-12-28: --context 262144 at the end of cmd overrides the 131072 in
+    # gufo_serve_tail; only this entry moves. The GGUF's native context is
+    # 1048576, so no YaRN is needed. Four-session windows with the pool empty
+    # and settled measured 260005 prompt tokens x4 at host peak 87445 MiB
+    # (decode 24), and 261505 x4 at 86674 MiB (same decode). The highest host
+    # peak plus the 2026-12-21 session-KV slope for the remaining 2139 tokens
+    # gives 87574 MiB, rounded up to 88000; this supersedes the 85500 claim.
     # yamllint disable rule:line-length
     cmd: |
       ${gufo_run}
       --model /models/nemochonk-nano-95b-a7b-q4/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf --speculative mtp --mtp-model /models/nemochonk-nano-95b-a7b-q4/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --mmproj /models/nemochonk-nano-95b-a7b-q4/mmproj-BF16.gguf
+      --context 262144
     # yamllint enable rule:line-length
     cmdStop: podman stop ls-gufo-mistral5
     checkEndpoint: /ready
@@ -750,7 +758,7 @@ models:
     capabilities:
       in: [text, image]
       out: [text]
-    capacities: {mem: 85500}
+    capacities: {mem: 88000}
     # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
     # 55, re-priced 2026-12-21 off the activity log's first real counts for it:
     # the 2026-12-18 demand re-rank (TODO.md §13: qwen4 60, flash-next 50,
