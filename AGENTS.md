@@ -104,6 +104,31 @@ name out of every blob. A commit message names a thing rather than quoting it -
 The author identity is the one personal thing kept deliberately, on every
 commit: it is a decision, so it stays.
 
+### Pre-commit leak gate
+
+Before every `git commit`, run this gate on the exact staged payload and the
+proposed commit message. A clean `HEAD` or working tree is not enough.
+
+1. **Stage deliberately.** Use explicit paths; never use `git add -A` for a
+   broad change without reviewing every path. Run `git diff --cached --check`
+   and inspect the complete `git diff --cached`. Exclude credentials, keys,
+   certificates, bundles, logs, probes, `.env` files and harness state.
+2. **Scan the payload.** Check the staged diff and message for the local
+   account name and `/home/<name>`, private hosts/IPs, private-key markers,
+   credential assignments and `user:pass@` URLs. Use `${env.HOME}`, `$USER`,
+   `<private-IP>` and `<node>.ts.net` placeholders; never copy values from
+   `~/.config`, environment files, journals or containers.
+   **Done:** every hit is removed or an intentional placeholder, and the
+   message names the thing rather than quoting the value.
+3. **Audit history before pushing.** Run the full five-surface object-store
+   audit in `PUBLISHING.md` over all refs, including messages, identities,
+   refs/paths and unreachable objects. Use a positive control so an empty blob
+   list cannot pass. **Done:** all critical needles are zero or explicitly
+   justified; after a rewrite, a fresh clone passes the same audit.
+4. **Stop on a hit.** Do not commit or push a suspected leak. If it is already
+   committed, follow the rewrite procedure in `PUBLISHING.md`; deleting it in
+   a later commit is not enough.
+
 Anything already committed is a history problem rather than an edit: audit the
 object store, then rewrite it. `PUBLISHING.md` is that runbook - what clean
 means, the five surfaces to grep, the `filter-repo` traps (`--replace-text`
