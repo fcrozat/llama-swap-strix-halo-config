@@ -964,6 +964,17 @@ deleted filename six times), so all three bundles stay. Anything else - or a
 page that no longer renders the deleted file - ends this section: the bundles go,
 along with the paragraph that kept them.
 
+### Addendum: 2026-12-28 publishing audit
+
+A further object-store audit found a literal account name in one historical
+commit message and a literal LAN address in AGENTS.md. A pre-rewrite bundle
+was kept off-repo; `git filter-repo` replaced them with `$USER` and
+`<private-IP>` placeholders. The counts above describe the 2026-11-24 tree,
+not this tip; measure the current store rather than reusing them. A fresh
+clone passed the same audit, config validation reports 31 models, and
+`/health` answers OK. Publication uses `--force-with-lease` against the
+pre-rewrite tip.
+
 ## 4. What the first inkling2 load left open
 
 gufo-inkling was declared from the host delta (124441 -> 83577 = 40864 MiB with
