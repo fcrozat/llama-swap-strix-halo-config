@@ -752,6 +752,15 @@ models:
     aliases:
       - NemoChonk-Nano-95B-A7B-Preview
       - Mistral 5
+      # `default` is a client-facing name, not an engine one: llama-swap
+      # resolves the alias and puts useModelName / --served-model-name on
+      # the upstream request, so no engine ever sees this string. It is
+      # offered to every client picker because includeAliasesInList is on
+      # above, so mistral5 now has four spellings in the listing: the id,
+      # NemoChonk-Nano-95B-A7B-Preview, Mistral 5, and default. It moved
+      # from qwen4. `-validate` refuses a duplicate alias
+      # ("duplicate alias %s found in model:"), so it cannot shadow one.
+      - default
     # 2026-12-28: 262144 in gufo_serve_tail_256k, this entry's tail; only this
     # entry moves. The GGUF's native context is
     # 1048576, so no YaRN is needed. Four-session windows with the pool empty
@@ -1095,14 +1104,6 @@ models:
     useModelName: qwen4-35b-a3b
     aliases:
       - Qwen4-35B-A3B
-      # `default` is a client-facing name, not an engine one: llama-swap
-      # resolves the alias and puts useModelName / --served-model-name on
-      # the upstream request, so no engine ever sees this string. It is
-      # offered to every client picker because includeAliasesInList is on
-      # above, so qwen4 now has three spellings in the listing: the id,
-      # Qwen4-35B-A3B, and default. `-validate` refuses a duplicate alias
-      # ("duplicate alias %s found in model:"), so it cannot shadow one.
-      - default
     # --speculative dflash2, with --dflash-model naming the store-pinned
     # drafter since 2026-12-08: gufo 0.41.0 runs RadixArk's DFlash2 drafter on
     # this model, and the store ships it with the weights -

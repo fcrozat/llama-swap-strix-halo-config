@@ -2755,3 +2755,13 @@ deliberate missing-model error. The three gufo pod macros and `run-gufo.sh`
 use the profile, with no `label=disable`. Applied after the announced restart
 on 2026-12-31: `/health` answered OK and `gufo-mistral5` was ready with the
 profile; the config validates 31 models.
+
+## 20. The client-facing default alias moved to mistral5
+
+On 2026-12-31 the `default` alias moved from `gufo-qwen4-35b-a3b` to
+`gufo-mistral5`; the model count stayed at 31. With the router key,
+`/v1/models` lists `default` with `meta.llamaswap.modelID=gufo-mistral5` and
+status `loaded`, while qwen4 remains available under its id and
+`Qwen4-35B-A3B`. The startup preload was not changed: this is an alias move,
+not a preload change. `-validate` passes after the move, and the router was
+restarted only after that validation.
