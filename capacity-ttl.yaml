@@ -146,11 +146,15 @@ macros:
   # `serve llm --help` carries tagged (deepseek41) with nothing in the store.
   gufo_ext: ${home}/.local/share/gufo/extensions
   gufo_image: ghcr.io/gufo-org/toolboxes/gufo-runtime:latest
+  # gufo 0.46 pins host buffers with io_uring. This is Podman's default
+  # seccomp profile plus only io_uring_setup/io_uring_register; install
+  # gufo/io_uring.te before applying this config (see gufo/install-io-uring.sh).
+  gufo_seccomp: ${home}/strix/launchers/gufo/seccomp.json
   # SSL_CERT_FILE: the image carries its CA bundle as one file OpenSSL does not
   # pick up on its own, so registry fetches warn "unable to get local issuer".
   gufo_pod: >-
     podman run --pull=newer --rm --replace --name ls-${MODEL_ID} --device
-    /dev/dri --device /dev/kfd --group-add keep-groups --ulimit memlock=-1
+    /dev/dri --device /dev/kfd --group-add keep-groups --security-opt seccomp=${gufo_seccomp} --ulimit memlock=-1
     --userns keep-id:uid=1000,gid=1000 --volume ${dir}:/models:ro --volume
     ${gufo_cache}:/gufo_cache:rw,z --volume
     ${gufo_ext}:/home/gufo/.local/share/gufo/extensions:rw,z --env
@@ -211,7 +215,7 @@ macros:
   # take no arguments; keep the two in step if gufo_pod changes.
   gufo_pod_27b: >-
     podman run --pull=newer --rm --replace --name ls-${MODEL_ID} --device
-    /dev/dri --device /dev/kfd --group-add keep-groups --ulimit memlock=-1
+    /dev/dri --device /dev/kfd --group-add keep-groups --security-opt seccomp=${gufo_seccomp} --ulimit memlock=-1
     --userns keep-id:uid=1000,gid=1000 --volume ${dir}:/models:ro --volume
     ${gufo_cache_27b}:/gufo_cache:rw,z --volume
     ${gufo_ext}:/home/gufo/.local/share/gufo/extensions:rw,z --env
@@ -240,7 +244,7 @@ macros:
   # runs one video at a time with one queued (HTTP 429 past that).
   gufo_video_pod: >-
     podman run --pull=newer --rm --replace --name ls-${MODEL_ID} --device
-    /dev/dri --device /dev/kfd --group-add keep-groups --ulimit memlock=-1
+    /dev/dri --device /dev/kfd --group-add keep-groups --security-opt seccomp=${gufo_seccomp} --ulimit memlock=-1
     --userns keep-id:uid=1000,gid=1000 --volume ${dir}:/models:ro --volume
     ${gufo_cache}:/gufo_cache:rw,z --volume
     ${gufo_ext}:/home/gufo/.local/share/gufo/extensions:rw,z --volume

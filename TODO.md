@@ -2738,3 +2738,20 @@ New since 0.45, none of it used yet:
 Nothing measured here was retaken: every gufo figure in §1 belongs to 0.41.0
 through 0.45.x, and the claims are quoted against those versions until a window
 says otherwise.
+
+## 19. gufo 0.46: the io_uring pin is blocked by seccomp and SELinux
+
+Measured 2026-12-31 with a nonexistent model, so no weight or pool was touched.
+The default seccomp profile makes `io_uring_setup` fail with `ENOSYS`;
+`seccomp=unconfined` alone changes that to `EACCES` under SELinux `container_t`.
+Disabling both makes the 16 MiB pin trial succeed and removes the warning. The
+host has `kernel.io_uring_disabled=0` and `kernel.io_uring_group=-1`; the
+reported 1257 MiB memlock limit is not the cause of these two errors.
+
+Installed and verified 2026-12-31: the binary policy carries the
+`container_t` rule, and the normal-label probe with `gufo/seccomp.json` has no
+`cannot pin host memory` line. It reaches `load_started`, then reports only the
+deliberate missing-model error. The three gufo pod macros and `run-gufo.sh`
+use the profile, with no `label=disable`. Applied after the announced restart
+on 2026-12-31: `/health` answered OK and `gufo-mistral5` was ready with the
+profile; the config validates 31 models.

@@ -1,0 +1,13 @@
+module gufo_io_uring 1.0;
+
+# gufo 0.46 pins host buffers through io_uring_setup/io_uring_register.
+# The base policy already has the container_t -> io_uring_t anon_inode
+# transition. These are the permissions in kernel_io_uring_use(); no
+# io_uring_cmd, SQPOLL or credential-override permission is granted.
+require {
+    type container_t;
+    type io_uring_t;
+    class anon_inode { create getattr map read write };
+}
+
+allow container_t io_uring_t:anon_inode { create getattr map read write };

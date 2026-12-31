@@ -71,6 +71,10 @@ set -euo pipefail
 # with the same IMAGE that serves: a module built for another build shows up as
 # `needs update` and gufo skips it.
 IMAGE=${IMAGE:-ghcr.io/gufo-org/toolboxes/gufo-runtime:latest}
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# gufo 0.46 pins host buffers with io_uring. Use the Podman default profile
+# plus only io_uring_setup/io_uring_register; install gufo/io_uring.te first.
+SECCOMP=${SECCOMP:-$SCRIPT_DIR/gufo/seccomp.json}
 MODELS=${MODELS:-/var/lib/models/llama}
 CACHE=${CACHE:-/var/cache/gufo}    # --cache-disk; write side of the keep-id userns below
 NAME=${NAME:-gufo}
@@ -257,6 +261,7 @@ done
 # the disk cache is written by uid 1000 inside, so it has to exist and be ours
 require_dir "$CACHE" || exit 1
 require_dir "$EXT_DIR" || exit 1
+[[ -r $SECCOMP ]] || { echo "missing seccomp profile: $SECCOMP" >&2; exit 1; }
 
 # /health answers for both of the usual squatters: the quadlet and llama-swap
 if timeout 3 curl -fsS -o /dev/null "http://127.0.0.1:$PORT/health" 2>/dev/null; then
@@ -290,6 +295,7 @@ exec podman run \
   --name "$NAME" --replace --rm \
   --device /dev/dri --device /dev/kfd \
   --group-add keep-groups \
+  --security-opt seccomp="$SECCOMP" \
   --ulimit memlock=-1:-1 \
   --userns keep-id:uid=1000,gid=1000 \
   --volume "$MODELS:/models:ro" \

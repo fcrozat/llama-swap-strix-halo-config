@@ -20,6 +20,7 @@ them.
 | `run-llama-swap.sh` | what the systemd unit runs |
 | `llama-swap.service` | user unit, symlinked into `~/.config/systemd/user/` |
 | `run-gufo.sh`, `run-hipfire.sh`, `run-fastasfuck.sh`, `run-kyojin.sh`, `run-strix-llama.sh` | one per engine; each documents itself in its header |
+| `gufo/` | gufo 0.46 io_uring seccomp profile, targeted SELinux module and installer |
 | `run-comfyui.sh`, `comfyui/` | ComfyUI (image/video generation): ad-hoc runner, plus quadlet + install for the resident shape; beside the swap, not under it |
 | `run-gufo-image-studio.sh`, `gufo-image-studio/` | Gufo Image Studio: image gen/edit UI on the swap's image models; ad-hoc runner, quadlet + install, and the two patches it applies to the checkout (swap-key env fallbacks + image/chat model-list filters) |
 | `run-mem-sweep.sh` | measures what an entry costs and prints the capacity to write; dry run by default |
