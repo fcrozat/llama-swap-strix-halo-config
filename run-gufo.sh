@@ -89,8 +89,9 @@ CA=${CA:-/etc/ssl/certs/ca-bundle.crt}
 SRC=${SRC:-}
 
 # The serve flags every gufo model shares (from gufo.container / the gufo_run
-# macro of the llama-swap configs). Presets and CLI flags come after, so both
-# can override these same keys.
+# macro of the llama-swap configs). A CLI flag that names one of these keys
+# replaces it rather than following it - see the drop below, because gufo 0.46.0
+# refuses a repeated flag instead of taking the last one.
 SERVE=(
   --sessions 4 --max-pending-per-client 4
   --max-tokens 32768 --context 131072
@@ -267,6 +268,24 @@ echo "model: $MODEL  image: $IMAGE  models: $MODELS  cache: $CACHE  http://$PUB:
 # SELinux: the model tree is shared by several engines and already
 # container_file_t, so it is mounted plain :ro - ':Z' would stamp an exclusive
 # MCS category and lock the other containers out. The cache is ours: ':z'.
+# gufo 0.46.0's parser exits on a flag it has already seen - `error: the
+# argument '--context <N>' cannot be used multiple times`, a container that dies
+# before it loads a byte - where earlier builds silently took the last value. So
+# a CLI flag that also sits in SERVE drops the scripted pair instead of trailing
+# it, which is what "the CLI overrides the script" always meant here.
+if [ ${#EXTRA[@]} -gt 0 ]; then
+  kept=()
+  for ((i = 0; i < ${#SERVE[@]}; i += 2)); do
+    flag=${SERVE[i]}
+    case " ${EXTRA[*]} " in
+      *" $flag "*)
+        echo "note: $flag from the CLI replaces the scripted ${SERVE[i + 1]}" >&2 ;;
+      *) kept+=("$flag" "${SERVE[i + 1]}") ;;
+    esac
+  done
+  SERVE=("${kept[@]}")
+fi
+
 exec podman run \
   --name "$NAME" --replace --rm \
   --device /dev/dri --device /dev/kfd \

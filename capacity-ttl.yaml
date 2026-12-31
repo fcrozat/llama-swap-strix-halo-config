@@ -179,17 +179,31 @@ macros:
   gufo_run: >-
     ${gufo_pod} ${gufo_image} ${gufo_serve_llm} ${gufo_sessions}
     ${gufo_serve_tail}
+  # The same tail carrying the 262144 the three big-text entries want, spelled
+  # ONCE. gufo 0.46.0's parser refuses the flag twice - `error: the argument
+  # '--context <N>' cannot be used multiple times`, a container that exits
+  # before it loads anything - where every build before it took the last value
+  # (these same entries' 0.44/0.45 load lines read context_tokens=262144, which
+  # is that rule's proof). So an entry that overrides the context takes this
+  # tail instead of appending a second --context; the value it wanted is
+  # unchanged, only its spelling moved.
+  gufo_serve_tail_256k: >-
+    --max-tokens 32768 --context 262144 --cache-disk /gufo_cache
+    --reasoning-effort xhigh --preserve-thinking on
+  gufo_run_256k: >-
+    ${gufo_pod} ${gufo_image} ${gufo_serve_llm} ${gufo_sessions}
+    ${gufo_serve_tail_256k}
   # DS41's own session count: 3 since 2026-12-16, was 2 (IQ1_M leaves about
   # 1.7 GiB of host memory at 4 sessions, so this entry took the smaller set;
   # 3 is between the two and is not itself measured). No vision projector, as
-  # before. The third session and the --context 262144 the entry appends are
+  # before. The third session and the 262144 of its tail are
   # expected to come out of the streamed expert cache - "what the sessions
   # leave" - rather than out of a larger total, which is a slower decode per
   # request, not a bigger claim; the entry carries the figures and the re-take
   # that is owed.
   gufo_ds41_run: >-
     ${gufo_pod} ${gufo_image} ${gufo_serve_llm} --sessions 3
-    --max-pending-per-client 4 ${gufo_serve_tail}
+    --max-pending-per-client 4 ${gufo_serve_tail_256k}
   # gufo-27b's pod: identical to gufo_pod but mounting ${gufo_cache_27b} at the
   # same /gufo_cache, so gufo_serve_tail's --cache-disk is unchanged and the
   # container sees a cache directory no other process holds. Duplicated rather
@@ -503,18 +517,18 @@ models:
     useModelName: DeepSeek V4.1 Flash
     aliases:
       - DeepSeek V4.1 Flash
-    # --context 262144 at the end of cmd overrides the 131072 in the shared
-    # gufo_serve_tail: gufo honours the last repeated flag, the same override
-    # qwen4's entry carries and run-gufo.sh relies on. Only this entry moves;
-    # the tail is untouched. The GGUF's native context is 1048576, so 262144
-    # needs no YaRN (that flag is Flash-Next's). Staged 2026-12-16: live at the
-    # next announced restart, not before.
+    # The 262144 sits in gufo_serve_tail_256k, this entry's tail, spelled once.
+    # It used to be a second --context appended to the shared gufo_serve_tail,
+    # which gufo took as an override; 0.46.0 rejects a repeated --context
+    # outright, so the override moved into the tail rather than being repeated.
+    # Only this entry moves; the shared tail is untouched. The GGUF's native
+    # context is 1048576, so 262144 needs no YaRN (that flag is Flash-Next's).
+    # Staged 2026-12-16: live at the next announced restart, not before.
     cmd: |
       ${gufo_ds41_run}
       --model ${ds41_dir}/${ds41_q}-00001-of-00006.gguf
       --stream-experts --speculative dspark
       --dspark-model ${ds41_dir}/${ds41_draft}
-      --context 262144
     cmdStop: podman stop ls-gufo-ds41
     checkEndpoint: /ready
     proxy: http://localhost:${PORT}
@@ -734,8 +748,8 @@ models:
     aliases:
       - NemoChonk-Nano-95B-A7B-Preview
       - Mistral 5
-    # 2026-12-28: --context 262144 at the end of cmd overrides the 131072 in
-    # gufo_serve_tail; only this entry moves. The GGUF's native context is
+    # 2026-12-28: 262144 in gufo_serve_tail_256k, this entry's tail; only this
+    # entry moves. The GGUF's native context is
     # 1048576, so no YaRN is needed. Four-session windows with the pool empty
     # and settled measured 260005 prompt tokens x4 at host peak 87445 MiB
     # (decode 24), and 261505 x4 at 86674 MiB (same decode). The highest host
@@ -743,9 +757,8 @@ models:
     # gives 87574 MiB, rounded up to 88000; this supersedes the 85500 claim.
     # yamllint disable rule:line-length
     cmd: |
-      ${gufo_run}
+      ${gufo_run_256k}
       --model /models/nemochonk-nano-95b-a7b-q4/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf --speculative mtp --mtp-model /models/nemochonk-nano-95b-a7b-q4/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --mmproj /models/nemochonk-nano-95b-a7b-q4/mmproj-BF16.gguf
-      --context 262144
     # yamllint enable rule:line-length
     cmdStop: podman stop ls-gufo-mistral5
     checkEndpoint: /ready
@@ -1106,10 +1119,11 @@ models:
     # weights still carry it, so --speculative mtp stays a one-line revert if
     # the numbers below ever say otherwise.
     #
-    # --context 262144 at the end of cmd overrides the 131072 in the shared
-    # gufo_serve_tail: gufo honours the last repeated flag, the same override
-    # run-gufo.sh relies on ("CLI flags come after, so both can override these
-    # same keys"). Only this entry moves to 256k; the tail is untouched.
+    # The 262144 sits in gufo_serve_tail_256k, this entry's tail, spelled once.
+    # It used to be a second --context appended to the shared gufo_serve_tail,
+    # which gufo took as an override - 0.46.0 rejects a repeated --context, so
+    # the value moved into the tail. Only this entry moves to 256k; the shared
+    # tail is untouched.
     #
     # --lora 2026-12-18: the harness adapter from
     # https://huggingface.co/blog/qwen4-harness-adapters, converted from
@@ -1132,7 +1146,7 @@ models:
     # line: delete the flag, restart.
     cmd: |
       ${gufo_pod} --env GUFO_MODELS_DIR=/models ${gufo_image} ${gufo_serve_llm}
-      ${gufo_sessions} ${gufo_serve_tail}
+      ${gufo_sessions} ${gufo_serve_tail_256k}
       --model qwen4-35b-a3b-q4
       --speculative dflash2
       --dflash-model /models/qwen4-35b-a3b-q4/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf
@@ -1140,7 +1154,6 @@ models:
       --lora /models/qwen4-35b-a3b-q4/Qwen4-35B-A3B-pi-adapted-lora.gguf
       --served-model-name qwen4-35b-a3b
       --cache-ram-bytes 8589934592
-      --context 262144
     cmdStop: podman stop ls-gufo-qwen4-35b-a3b
     checkEndpoint: /ready
     proxy: http://localhost:${PORT}
