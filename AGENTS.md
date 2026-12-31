@@ -640,6 +640,19 @@ Traps around gufo:
   version that was loaded when they were taken. `gufo --version` names the
   build and the extension API it speaks; read both before trusting a module
   list.
+- **A flag named twice is fatal since 0.46.0.** The parser exits with `the
+  argument '--context <N>' cannot be used multiple times` before `load_started`
+  - a container that dies with nothing measured, a client that sees a failing
+  load - where every earlier build took the last value (these entries' 0.44/0.45
+  load lines reading `context_tokens=262144` are that rule's proof). So an entry
+  that overrides a shared flag must not repeat it: the three 256k entries take
+  `gufo_serve_tail_256k`, and `run-gufo.sh` drops its scripted pair when the CLI
+  names that flag. To try an argv against a new build without loading, run it
+  with `--model` at a nonexistent path - it fails on the model, and a bad option
+  fails first. `serve <verb> --help` is the flag list; without `${gufo_ext}`
+  mounted the modules' own flags (`--krea2-quant`, `--flux-quant`) are absent
+  from it, and with a bogus `--model` a provider-scoped flag answers "provider
+  ... does not support" rather than a parse error (§18).
 - A module the image cannot build at all is worse than a stale one, and
   `ext list` says so in its own words ("no reviewed release supports linux and
   extension API x.y.z") rather than as `needs update`. Read the whole list after

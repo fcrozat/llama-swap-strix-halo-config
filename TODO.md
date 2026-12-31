@@ -2679,3 +2679,62 @@ full-resolution figure (40.0 GiB denoiser peak, same gfx1151) - no `exact` or
 the peak of a real job are measured here. Re-take with `run-mem-sweep.sh`
 before the claim is quoted as tight, and note the pool arithmetic prices a
 co-tenant against a transient, not a warm set.
+
+## 18. gufo 0.46.0: the store stale a sixth time, and a repeated flag turned fatal
+
+Pulled 2026-12-31: `0.46.0 (bfb658d)`, extension API **0.3.154**. The image is
+the floating `:latest` (`gufo_image`), so this arrived with a pull and no edit -
+the sixth pull to leave the store stale. `ext update` rebuilt all three to
+`ready`: `lfm3` 0.8.0 (git pin, so rebuilt in place with 0.9.1 offered),
+`krea2` 0.1.1, `flux_klein` 0.1.0. Post-restart journal: no
+`is not built for this gufo` line, which is the check (§AGENTS), and
+`--krea2-quant`/`--flux-quant` came back in `serve image --help` with the store
+mounted - they are the modules' flags, so an unmounted probe cannot see them.
+
+**What broke: a flag named twice is now a fatal argument error.** Three entries
+- `gufo-ds41`, `gufo-mistral5`, `gufo-qwen4-35b-a3b` - raised their context by
+appending `--context 262144` after the 131072 in `${gufo_serve_tail}`, which
+every build before 0.46 read as an override: their own load lines say
+`context_tokens=262144`, and `:edge` (API 0.3.35) still accepts the pair.
+0.46 exits at parse time instead -
+
+    error: the argument '--context <N>' cannot be used multiple times
+
+and the container dies before `load_started`, so nothing measures and the client
+just gets a failing load. That is how it was found: a waiting client retried
+`gufo-mistral5` eight times across six minutes, each attempt dying on that line.
+
+Fix: `gufo_serve_tail_256k` carries the same tail with the 262144 spelled ONCE,
+and the three entries take it instead of appending. `run-gufo.sh` had the same
+shape as a feature - "CLI flags come after, so both can override" - so its
+`SERVE` pair is now dropped when the caller names that flag, which keeps
+`./run-gufo.sh flash-next --context 262144` working. Proven two ways: the whole
+argv of all 19 gufo entries re-parsed against 0.46 with `--model` pointed at a
+nonexistent file (parses every flag, loads no weight, takes no pool), and
+`gufo-qwen4-35b-a3b` loaded live on 0.46.0 with `context_tokens=262144`.
+
+**The audit that did not find anything, and is worth keeping.** `serve <verb>
+--help` for all six verbs, with `${gufo_ext}` mounted so the modules register:
+every flag the config uses still exists on 0.46 - nothing renamed, nothing
+removed. Two gotchas in that method: a flag can be *provider-scoped*, so a
+bogus `--model` makes `serve image` answer "provider qwen-image-21 does not
+support --krea2-quant" rather than a parse error (the flag parsed); and the
+`asr`/`tts`/`decision`/`video` shapes fail on the model with their own words,
+so a classifier keyed on "no such file" reads them as unclassified.
+
+New since 0.45, none of it used yet:
+
+- **`--stream-experts` now names `nemochonk-nano`**, not just `deepseek41`.
+  `gufo-mistral5`'s 88000 was priced off four-session peaks with no expert
+  streaming on the table, so it is a re-take candidate rather than a settled
+  figure. `--expert-cache-bytes` carries the same two-model tag.
+- `--cache-ram-reserve-bytes`, `--cache-disk-staging-bytes`,
+  `--cache-disk-max-age`. The `--cache-ram-bytes` default is also now written
+  as auto = half of free RAM capped at 32 GiB, with explicit values allowed to
+  use free minus 4 GiB; the two entries that set 8589934592 explicitly are
+  unaffected by that wording.
+- Built-in archs added: `clef_2`, `yue2`, `qwen3_reranker`, `embedding_gemma2`.
+
+Nothing measured here was retaken: every gufo figure in §1 belongs to 0.41.0
+through 0.45.x, and the claims are quoted against those versions until a window
+says otherwise.
