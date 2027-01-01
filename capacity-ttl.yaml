@@ -197,6 +197,14 @@ macros:
   gufo_run_256k: >-
     ${gufo_pod} ${gufo_image} ${gufo_serve_llm} ${gufo_sessions}
     ${gufo_serve_tail_256k}
+  # NemoChonk's 512k tail, spelled ONCE for gufo 0.46. Only gufo-mistral5
+  # uses it; the shared 131072 and 262144 tails stay unchanged.
+  gufo_serve_tail_512k: >-
+    --max-tokens 32768 --context 524288 --cache-disk /gufo_cache
+    --reasoning-effort xhigh --preserve-thinking on
+  gufo_run_512k: >-
+    ${gufo_pod} ${gufo_image} ${gufo_serve_llm} ${gufo_sessions}
+    ${gufo_serve_tail_512k}
   # DS41's own session count: 3 since 2026-12-16, was 2 (IQ1_M leaves about
   # 1.7 GiB of host memory at 4 sessions, so this entry took the smaller set;
   # 3 is between the two and is not itself measured). No vision projector, as
@@ -761,16 +769,15 @@ models:
       # from qwen4. `-validate` refuses a duplicate alias
       # ("duplicate alias %s found in model:"), so it cannot shadow one.
       - default
-    # 2026-12-28: 262144 in gufo_serve_tail_256k, this entry's tail; only this
-    # entry moves. The GGUF's native context is
-    # 1048576, so no YaRN is needed. Four-session windows with the pool empty
-    # and settled measured 260005 prompt tokens x4 at host peak 87445 MiB
-    # (decode 24), and 261505 x4 at 86674 MiB (same decode). The highest host
-    # peak plus the 2026-12-21 session-KV slope for the remaining 2139 tokens
-    # gives 87574 MiB, rounded up to 88000; this supersedes the 85500 claim.
+    # 2027-01-01: 524288 (512K) in gufo_serve_tail_512k, this entry's tail;
+    # only this entry moves. The GGUF's native context is 1048576, so no YaRN
+    # is needed. The 88000 MiB claim belonged to 262144. A pinned sweep with
+    # the pool empty and settled and no foreign capacity line measured base
+    # 85790, trough 14056 (peak 71734), engine 71574 and device 107098 MiB at
+    # load_completed; the largest instrument, rounded up, gives 107500.
     # yamllint disable rule:line-length
     cmd: |
-      ${gufo_run_256k}
+      ${gufo_run_512k}
       --model /models/nemochonk-nano-95b-a7b-q4/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf --speculative mtp --mtp-model /models/nemochonk-nano-95b-a7b-q4/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf --mmproj /models/nemochonk-nano-95b-a7b-q4/mmproj-BF16.gguf
     # yamllint enable rule:line-length
     cmdStop: podman stop ls-gufo-mistral5
@@ -784,7 +791,7 @@ models:
     capabilities:
       in: [text, image]
       out: [text]
-    capacities: {mem: 88000}
+    capacities: {mem: 107500}
     # no ttl key: inherits globalTTL 900 (ttl -1 = inherit, 0 = never unload)
     # 55, re-priced 2026-12-21 off the activity log's first real counts for it:
     # the 2026-12-18 demand re-rank (TODO.md §13: qwen4 60, flash-next 50,
